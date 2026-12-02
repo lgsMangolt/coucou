@@ -285,6 +285,10 @@ struct Ctl {
     question_seen: HashMap<String, String>,
     /// Orders on their way to the printer.
     order_printing: HashSet<u64>,
+    /// Paid orders Coucou prints by itself (the order events say "imprimindo" for them at once).
+    order_alone: HashSet<u64>,
+    /// Orders whose last try to print failed: they wait for the click (the order events say so).
+    order_print_failed: HashSet<u64>,
     /// The pages of the customers' PDFs, by message id (counted once).
     order_pages: HashMap<String, u32>,
     /// The orders on the card, in memory only.
@@ -350,6 +354,8 @@ static CTL: LazyLock<Mutex<Ctl>> = LazyLock::new(|| {
         question_queue: Vec::new(),
         question_seen: HashMap::new(),
         order_printing: HashSet::new(),
+        order_alone: HashSet::new(),
+        order_print_failed: HashSet::new(),
         order_pages: HashMap::new(),
         orders: Vec::new(),
         order_next: 0,
@@ -423,6 +429,19 @@ impl Ctl {
         }
     }
 
+    /// Every card on the board, the counter's orders and the print shop's jobs, as the lines of the
+    /// order events file (memoria.rs) would say them now.
+    fn order_events(&self) -> Vec<crate::memoria::OrderEvent> {
+        let flow = |id: &u64| orders::Flow {
+            printing: self.order_printing.contains(id),
+            alone: self.order_alone.contains(id),
+            failed: self.order_print_failed.contains(id),
+        };
+        let counter = self.orders.iter().map(|(id, order)| orders::event(account(), order, flow(id)));
+        let shop = self.jobs.iter().map(|(_, job)| grafica::event(account(), job));
+        counter.chain(shop).collect()
+    }
+
     fn settings_view(&self) -> SettingsView {
         let path = self.prefs.gowa_path.trim();
         SettingsView {
@@ -460,10 +479,16 @@ impl Ctl {
 fn changed() {
     let Some(app) = APP.get() else { return };
     let (island, settings) = {
-        let c = ctl();
+        let mut c = ctl();
         for (_, order) in &c.orders {
             crate::memoria::remember(order.chat.clone(), order.name.clone(), model::display_number(&order.chat), orders::memory_entry(order));
         }
+        // The same moment, for the panel that reads the order events: what changed since the last
+        // time is written, and so is each card that is gone (discarded, replaced, dropped).
+        crate::memoria::log_order_events(account(), c.order_events());
+        let live: HashSet<u64> = c.orders.iter().map(|(id, _)| *id).collect();
+        c.order_alone.retain(|id| live.contains(id));
+        c.order_print_failed.retain(|id| live.contains(id));
         (c.island_view(), c.settings_view())
     };
     let _ = app.emit_to(crate::island::WINDOW_LABEL, ISLAND_EVENT, island);
@@ -519,6 +544,8 @@ pub fn start(app: &AppHandle, active_integrations: &[String]) {
         c.pill_active = active_integrations.iter().any(|x| x == PILL_ID);
     }
     if !SECOND {
+        // The order events begin with this line, before any order: the cards of the last run are gone.
+        crate::memoria::log_start();
         orders::ensure_file();
         // Read before the island's first look: the switch and the print shop's group are right
         // from the start (a later update could reach the island before it listens).
@@ -1138,7 +1165,13 @@ async fn read_receipt(gen: u64, chat: String, message: String) {
                     order.paid = true;
                     order.state = orders::State::Approved;
                     crate::log::line("whatsapp: a receipt matches its quote");
-                    Ok((*id, order.name.clone(), order.job.as_ref().is_some_and(|j| orders::prints_alone(j, &config))))
+                    let alone = order.job.as_ref().is_some_and(|j| orders::prints_alone(j, &config));
+                    let (id, name) = (*id, order.name.clone());
+                    // Said before the print starts: the order events show it as printing at once.
+                    if alone {
+                        c.order_alone.insert(id);
+                    }
+                    Ok((id, name, alone))
                 }
                 Err(why) => {
                     crate::log::line(format!("whatsapp: a receipt does not pay its quote: {why}"));
@@ -1265,15 +1298,25 @@ const PRINT_SCRIPT: &str = include_str!("print.ps1");
 /// Sends an order's PDF to the shop's printer for it, with its copies, colour, sides and paper.
 /// Resolves with the printer's name.
 async fn print_order(id: u64) -> Result<String, String> {
-    if !ctl().order_printing.insert(id) {
-        return Err(crate::i18n::t("Already printing."));
+    {
+        let mut c = ctl();
+        if !c.order_printing.insert(id) {
+            return Err(crate::i18n::t("Already printing."));
+        }
+        c.order_print_failed.remove(&id);
     }
+    // The order events say "imprimindo" from here, not only when it is over.
+    changed();
     let result = print_now(id).await;
-    ctl().order_printing.remove(&id);
+    let mut c = ctl();
+    c.order_printing.remove(&id);
     if result.is_ok() {
-        if let Some((_, order)) = ctl().orders.iter_mut().find(|(n, _)| *n == id) {
+        if let Some((_, order)) = c.orders.iter_mut().find(|(n, _)| *n == id) {
             order.printed = true;
         }
+    } else if c.orders.iter().any(|(n, o)| *n == id && !o.printed) {
+        // It waits for the click again.
+        c.order_print_failed.insert(id);
     }
     result
 }
@@ -2932,7 +2975,9 @@ mod tests {
             audio_queue: Vec::new(),
             question_queue: Vec::new(),
             question_seen: HashMap::new(),
-order_printing: HashSet::new(),
+            order_printing: HashSet::new(),
+            order_alone: HashSet::new(),
+            order_print_failed: HashSet::new(),
             order_pages: HashMap::new(),
             orders: Vec::new(),
             order_next: 0,
@@ -3121,6 +3166,103 @@ order_printing: HashSet::new(),
             printed: false,
             item: String::new(),
         }
+    }
+
+    /// (card, estado) of every line the order events would write now, in order.
+    fn written(c: &Ctl, seen: &mut HashMap<String, crate::memoria::OrderEvent>, at: i64) -> Vec<(String, String)> {
+        crate::memoria::events_to_write(seen, account(), c.order_events(), at)
+            .iter()
+            .map(|line| {
+                let line: serde_json::Value = serde_json::from_str(line).unwrap();
+                (line["pedido"].as_str().unwrap().to_string(), line["estado"].as_str().unwrap().to_string())
+            })
+            .collect()
+    }
+
+    fn pair(card: &str, estado: &str) -> (String, String) {
+        (card.to_string(), estado.to_string())
+    }
+
+    #[test]
+    fn the_order_events_follow_a_counter_card_from_new_to_closed() {
+        let chat = "5511999990000@s.whatsapp.net";
+        let (mut c, mut seen) = (fresh_ctl(), HashMap::new());
+        assert!(written(&c, &mut seen, 1).is_empty(), "nothing on the board, nothing written");
+        // A new order, its quote sent by itself, the customer's yes, the receipt, the printer, the end.
+        assert!(place_order(&mut c, draft(chat, "m1")).is_some());
+        assert_eq!(written(&c, &mut seen, 2), [pair("m1", "novo")]);
+        assert!(written(&c, &mut seen, 3).is_empty(), "the same card again writes nothing, however often changed() runs");
+        let id = c.orders[0].0;
+        {
+            let order = &mut c.orders[0].1;
+            order.sent = true;
+            order.state = orders::State::Quoted;
+        }
+        assert_eq!(written(&c, &mut seen, 4), [pair("m1", "orcamento")]);
+        c.orders[0].1.state = orders::State::Approved;
+        assert_eq!(written(&c, &mut seen, 5), [pair("m1", "aguardando_pix")]);
+        c.orders[0].1.paid = true;
+        c.order_alone.insert(id);
+        assert_eq!(written(&c, &mut seen, 6), [pair("m1", "imprimindo")]);
+        c.order_printing.insert(id);
+        assert!(written(&c, &mut seen, 7).is_empty(), "the print starting says nothing new");
+        c.order_printing.remove(&id);
+        c.orders[0].1.printed = true;
+        assert_eq!(written(&c, &mut seen, 8), [pair("m1", "pronto")]);
+        // Discarded: the card goes, and the last line says so.
+        c.orders.remove(0);
+        assert_eq!(written(&c, &mut seen, 9), [pair("m1", "encerrado")]);
+        assert!(written(&c, &mut seen, 10).is_empty());
+    }
+
+    #[test]
+    fn a_card_replaced_or_dropped_from_the_list_is_closed() {
+        let chat = "5511999990000@s.whatsapp.net";
+        let (mut c, mut seen) = (fresh_ctl(), HashMap::new());
+        assert!(place_order(&mut c, draft(chat, "m1")).is_some());
+        assert_eq!(written(&c, &mut seen, 1), [pair("m1", "novo")]);
+        // The same customer sends another file: the new order takes the place of the old one.
+        assert!(place_order(&mut c, draft(chat, "m2")).is_some());
+        assert_eq!(written(&c, &mut seen, 2), [pair("m1", "encerrado"), pair("m2", "novo")]);
+        // The list is full: the oldest card falls off.
+        for n in 0..orders::MAX_ORDERS {
+            assert!(place_order(&mut c, draft(&format!("55119999{n:05}@s.whatsapp.net"), &format!("n{n}"))).is_some());
+        }
+        let lines = written(&c, &mut seen, 3);
+        assert_eq!(lines.len(), orders::MAX_ORDERS + 1, "{lines:?}");
+        assert_eq!(lines[0], pair("m2", "encerrado"));
+        assert!(lines[1..].iter().all(|(_, estado)| estado == "novo"));
+    }
+
+    #[test]
+    fn a_print_shop_job_is_a_card_with_no_value_and_no_payment() {
+        let spec = |file: &str, extra: &str| {
+            grafica::parse(&format!(r#"{{"servicos":[{{"arquivo":"{file}","os":"12084","produto":"talão","largura_cm":15,"altura_cm":21,"quantidade":5,{extra}}}]}}"#)).remove(0)
+        };
+        let (mut c, mut seen) = (fresh_ctl(), HashMap::new());
+        c.jobs.push((1, grafica::Job::new("g1".into(), spec("CLIENTE A.cdr", r#""vias":2,"folhas_por_bloco":50"#), false)));
+        assert_eq!(written(&c, &mut seen, 1), [pair("g1", "novo")]);
+        let line = crate::memoria::events_to_write(&mut seen, account(), c.order_events(), 2);
+        assert!(line.is_empty());
+        // The sheet is made: the first via waits for the click, then prints, then the paper changes.
+        c.jobs[0].1.montage = Some(grafica::Montage { dir: "x".into(), pdf: "x/montagem.pdf".into(), sheets: 3, per_sheet: 2, numbered: false });
+        assert_eq!(written(&c, &mut seen, 3), [pair("g1", "para_voce")]);
+        c.jobs[0].1.printing = true;
+        assert_eq!(written(&c, &mut seen, 4), [pair("g1", "imprimindo")]);
+        c.jobs[0].1.printing = false;
+        c.jobs[0].1.vias_done = 1;
+        assert_eq!(written(&c, &mut seen, 5), [pair("g1", "para_voce")]);
+        c.jobs[0].1.vias_done = 2;
+        assert_eq!(written(&c, &mut seen, 6), [pair("g1", "pronto")]);
+        // "Done" on its card.
+        c.jobs.remove(0);
+        assert_eq!(written(&c, &mut seen, 7), [pair("g1", "encerrado")]);
+        // The line has no value and no payment.
+        c.jobs.push((2, grafica::Job::new("g2".into(), spec("B.cdr", r#""vias":1"#), false)));
+        let all = crate::memoria::events_to_write(&mut seen, account(), c.order_events(), 8);
+        let line: serde_json::Value = serde_json::from_str(&all[0]).unwrap();
+        assert_eq!((line["tipo"].as_str(), line["cliente"].as_str()), (Some("grafica"), Some("Gráfica PEB")));
+        assert!(line["valor_centavos"].is_null() && line["pago"].is_null());
     }
 
     #[test]

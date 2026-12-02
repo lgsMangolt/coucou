@@ -2,6 +2,46 @@
   "about": "What's new, shown once in the island after Coucou updates itself (src/whats-new/). Every Windows and Linux release adds its entry here, in the 14 languages: 1 to 4 items, a short title and one line each, an icon from scripts/test-whats-new.py. python3 scripts/test-whats-new.py checks it.",
   "releases": [
     {
+      "version": "0.23.0",
+      "items": [
+        {
+          "icon": "checklist",
+          "title": {
+            "en": "Order log for a board",
+            "zh-Hans": "订单记录，供看板读取",
+            "hi": "बोर्ड के लिए ऑर्डर का रिकॉर्ड",
+            "es": "Registro de pedidos para un panel",
+            "ar": "سجل الطلبات للوحة خارجية",
+            "fr": "Un journal des commandes pour un tableau",
+            "bn": "বোর্ডের জন্য অর্ডারের রেকর্ড",
+            "pt-BR": "Registro de pedidos para um quadro",
+            "ru": "Журнал заказов для доски",
+            "id": "Catatan pesanan untuk papan",
+            "de": "Bestellprotokoll für ein Board",
+            "tr": "Pano için sipariş kaydı",
+            "ko": "보드를 위한 주문 기록",
+            "ja": "ボード用の注文ログ"
+          },
+          "detail": {
+            "en": "Each order's progress is saved in a file on your PC for a board to read. No phone numbers or messages.",
+            "zh-Hans": "每个订单的进度会保存在电脑上的文件里，供看板读取。不含电话号码和消息。",
+            "hi": "हर ऑर्डर की प्रगति आपके पीसी की फ़ाइल में सहेजी जाती है, बोर्ड के पढ़ने के लिए। फ़ोन नंबर या संदेश नहीं।",
+            "es": "El avance de cada pedido se guarda en un archivo de tu PC para que un panel lo lea. Sin teléfonos ni mensajes.",
+            "ar": "يُحفظ تقدّم كل طلب في ملف على جهازك لتقرأه لوحة. بلا أرقام هواتف ولا رسائل.",
+            "fr": "L'avancement de chaque commande est noté dans un fichier du PC, pour un tableau. Ni numéros ni messages.",
+            "bn": "প্রতিটি অর্ডারের অগ্রগতি আপনার পিসির একটি ফাইলে লেখা থাকে, বোর্ড পড়ার জন্য। ফোন নম্বর বা বার্তা নেই।",
+            "pt-BR": "O andamento de cada pedido fica num arquivo no seu PC, para um quadro ler. Sem telefone nem mensagens.",
+            "ru": "Ход каждого заказа записывается в файл на вашем ПК для чтения доской. Без номеров и сообщений.",
+            "id": "Perkembangan tiap pesanan disimpan di file di PC-mu untuk dibaca papan. Tanpa nomor telepon atau pesan.",
+            "de": "Der Stand jeder Bestellung steht in einer Datei auf deinem PC, für ein Board. Keine Nummern, keine Texte.",
+            "tr": "Her siparişin durumu, bir panonun okuması için PC'ndeki dosyaya yazılır. Telefon numarası ya da mesaj yok.",
+            "ko": "각 주문의 진행 상황이 PC의 파일에 저장되어 보드가 읽습니다. 전화번호나 메시지는 없습니다.",
+            "ja": "各注文の進み具合をPC上のファイルに保存し、ボードが読み取ります。電話番号やメッセージは含みません。"
+          }
+        }
+      ]
+    },
+    {
       "version": "0.22.0",
       "items": [
         {

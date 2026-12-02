@@ -696,6 +696,59 @@ impl Job {
     }
 }
 
+/// Where a job is on the board of the panel that reads the order events (memoria.rs), as
+/// (estado, robo, detalhe): one card for each talão, bloco or rifa. A "via" is a copy of it printed
+/// in the shop itself. `detalhe` is a fixed sentence (numbers only); "para_voce" is when the next
+/// step is the owner's click or action.
+pub fn stage(job: &Job) -> (&'static str, &'static str, String) {
+    let vias = job.vias();
+    let for_you = |text: String| ("para_voce", "voce", text);
+    if job.printing {
+        return ("imprimindo", "grafica", format!("Imprimindo a {}ª via de {vias}", job.vias_done + 1));
+    }
+    if !job.print_error.is_empty() {
+        return for_you(format!("Não imprimiu a {}ª via: aperte Imprimir de novo", job.vias_done + 1));
+    }
+    if job.building {
+        return ("novo", "grafica", "Montando no Corel".into());
+    }
+    match &job.montage {
+        Some(_) => match job.next_via() {
+            0 => ("pronto", "grafica", format!("{vias} de {vias} vias impressas")),
+            _ if job.vias_done == 0 => for_you(if vias > 1 { format!("Montagem pronta: aperte Imprimir a 1ª via de {vias}") } else { "Montagem pronta: aperte Imprimir".into() }),
+            next => for_you(format!("{} de {vias} vias impressas · troque o papel para a {next}ª", job.vias_done)),
+        },
+        None if !job.montage_error.is_empty() => for_you("A montagem não saiu: refaça no cartão".into()),
+        None => match job.stage {
+            Stage::Missing if job.sent => ("novo", "grafica", "Perguntei no grupo o que falta".into()),
+            Stage::Missing => ("novo", "grafica", "Falta informação: pergunta no cartão".into()),
+            Stage::Confirmed if job.montable() => ("novo", "grafica", "Confirmado: montando no Corel".into()),
+            // Not a CorelDRAW file. A picture: the vector was asked of the group, which answers.
+            Stage::Confirmed if job.picture => ("novo", "grafica", "Pedi o vetor ao grupo".into()),
+            // Another file (a PDF…): Coucou makes no sheet for it.
+            Stage::Confirmed => for_you("Confirmado: a montagem é com você".into()),
+        },
+    }
+}
+
+/// A job as a line of the order events (memoria.rs): no value, no payment, the OS first.
+pub fn event(account: u8, job: &Job) -> crate::memoria::OrderEvent {
+    let (estado, robo, detalhe) = stage(job);
+    let summary = summary(&job.spec, &job.plan);
+    crate::memoria::OrderEvent {
+        conta: account,
+        tipo: "grafica",
+        pedido: job.key.clone(),
+        cliente: "Gráfica PEB".into(),
+        o_que: if job.spec.os.is_empty() { summary } else { format!("OS {} · {summary}", job.spec.os) },
+        valor_centavos: None,
+        pago: None,
+        estado,
+        robo,
+        detalhe,
+    }
+}
+
 /// What the island shows of a job.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -801,6 +854,57 @@ mod tests {
         assert_eq!((plain.next_via(), plain.copies(), plain.printer_kind()), (1, 35, "couche"));
         plain.print_error = "a impressora C5255 não está neste computador".into();
         assert_eq!(plain.vias_line(), "Não imprimiu: a impressora C5255 não está neste computador");
+    }
+
+    #[test]
+    fn a_job_goes_through_the_board_in_order() {
+        let talao = |json: &str| Job::new("m".into(), spec(json), false);
+        let stages = stage;
+        // Something the shop always needs is missing: asked in the group (or waiting on the card).
+        let mut job = talao(r#"{"arquivo":"CLIENTE A.cdr","os":"12084","produto":"talão","largura_cm":15,"altura_cm":21,"quantidade":5,"vias":1}"#);
+        assert_eq!(job.stage, Stage::Missing);
+        assert_eq!(stages(&job), ("novo", "grafica", "Falta informação: pergunta no cartão".to_string()));
+        job.sent = true;
+        assert_eq!(stages(&job), ("novo", "grafica", "Perguntei no grupo o que falta".to_string()));
+        // Confirmed, put on the sheet in CorelDRAW.
+        let mut job = talao(r#"{"arquivo":"CLIENTE B.cdr","os":"12085","produto":"talão","largura_cm":14,"altura_cm":20,"quantidade":10,"vias":3,"numerado":true,"numeracao_inicio":13501,"papel":"copiativo"}"#);
+        assert_eq!(job.stage, Stage::Confirmed);
+        assert_eq!(stages(&job).0, "novo");
+        job.building = true;
+        assert_eq!(stages(&job), ("novo", "grafica", "Montando no Corel".to_string()));
+        job.building = false;
+        // The sheet is ready: each via waits for its click, and for the paper to change.
+        job.montage = Some(Montage { dir: PathBuf::from("x"), pdf: PathBuf::from("x/montagem.pdf"), sheets: 125, per_sheet: 2, numbered: true });
+        assert_eq!(stages(&job), ("para_voce", "voce", "Montagem pronta: aperte Imprimir a 1ª via de 3".to_string()));
+        job.printing = true;
+        assert_eq!(stages(&job), ("imprimindo", "grafica", "Imprimindo a 1ª via de 3".to_string()));
+        job.printing = false;
+        job.vias_done = 1;
+        assert_eq!(stages(&job), ("para_voce", "voce", "1 de 3 vias impressas · troque o papel para a 2ª".to_string()));
+        job.print_error = "a impressora C5255 não está neste computador".into();
+        let (estado, robo, detalhe) = stage(&job);
+        assert_eq!((estado, robo), ("para_voce", "voce"));
+        assert!(!detalhe.contains("C5255"), "the error's words stay out: {detalhe}");
+        job.print_error.clear();
+        job.vias_done = 3;
+        assert_eq!(stages(&job), ("pronto", "grafica", "3 de 3 vias impressas".to_string()));
+        // The sheet could not be made: it is the owner's.
+        let mut broken = talao(r#"{"arquivo":"C.cdr","produto":"folder","quantidade":70,"vias":1}"#);
+        broken.montage_error = "o Corel demorou demais".into();
+        assert_eq!(stages(&broken), ("para_voce", "voce", "A montagem não saiu: refaça no cartão".to_string()));
+        // A file Coucou does not put on a sheet (a PDF): nothing is left for the robot.
+        let pdf = talao(r#"{"arquivo":"D.pdf","produto":"folder","quantidade":70,"vias":1}"#);
+        assert_eq!(stages(&pdf).0, "para_voce");
+    }
+
+    #[test]
+    fn a_job_event_has_the_os_the_summary_and_no_money() {
+        let job = Job::new("m1".into(), spec(r#"{"arquivo":"CLIENTE A.cdr","os":"12084","produto":"talão","largura_cm":15,"altura_cm":21,"quantidade":5,"vias":2,"observacao":"entregar sexta"}"#), false);
+        let e = event(2, &job);
+        assert_eq!((e.conta, e.tipo, e.pedido.as_str(), e.cliente.as_str(), e.valor_centavos, e.pago), (2, "grafica", "m1", "Gráfica PEB", None, None));
+        assert!(e.o_que.starts_with("OS 12084 · 5 talões 15×21"), "{}", e.o_que);
+        let all = format!("{e:?}");
+        assert!(!all.contains("CLIENTE A") && !all.contains("entregar sexta"), "the file's name and the notes stay out: {all}");
     }
 
     #[test]

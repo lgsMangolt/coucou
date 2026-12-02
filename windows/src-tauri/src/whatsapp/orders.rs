@@ -1426,6 +1426,85 @@ pub fn memory_entry(order: &Order) -> crate::memoria::Entry {
     }
 }
 
+/// What an order card is doing that the order itself does not say (kept in mod.rs, by the card's id).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Flow {
+    /// On its way to the printer right now.
+    pub printing: bool,
+    /// Paid, and Coucou prints it by itself (plain paper, up to `imprimir_sozinho_ate`).
+    pub alone: bool,
+    /// The last try to print it failed: it waits for the click.
+    pub failed: bool,
+}
+
+/// Where an order is on the board of the panel that reads the order events (memoria.rs), as
+/// (estado, robo, detalhe). `detalhe` is always one of these fixed sentences: never a word of the
+/// customer, nor the card's `note`. "para_voce" is when the next step is the owner's click or action.
+pub fn stage(order: &Order, flow: Flow) -> (&'static str, &'static str, &'static str) {
+    if order.printed {
+        return ("pronto", "pix_impressao", "Impresso");
+    }
+    // Printing by itself says the same as printing at the click: the card is written once.
+    if flow.printing {
+        return ("imprimindo", "pix_impressao", if order.paid { "Comprovante conferido: na impressora" } else { "Na impressora" });
+    }
+    if order.paid {
+        return if flow.failed {
+            ("para_voce", "voce", "Não consegui imprimir: aperte Imprimir")
+        } else if flow.alone {
+            ("imprimindo", "pix_impressao", "Comprovante conferido: na impressora")
+        } else {
+            match &order.job {
+                None => ("para_voce", "voce", "Pago: a impressão é com você"),
+                Some(job) if job.couche => ("para_voce", "voce", "Couchê: não imprimo sozinho"),
+                Some(_) => ("para_voce", "voce", "Pago: espera o seu clique em Imprimir"),
+            }
+        };
+    }
+    let for_you = |sent: bool| ("para_voce", "voce", if sent { "Cliente avisado: o orçamento é com você" } else { "Com o gerente: o orçamento é com você" });
+    match (order.state, order.kind) {
+        (State::Approved, _) => ("aguardando_pix", "pix_impressao", "Cliente aprovou: falta o Pix"),
+        (State::Quoted, _) => ("orcamento", "orcamento", if order.sent { "Orçamento enviado sozinho" } else { "Orçamento enviado por você" }),
+        (State::Draft, Kind::Question) => ("novo", "perguntas", if order.sent { "Pergunta enviada sozinha" } else { "Falta informação: pergunta no cartão" }),
+        (State::Draft, Kind::Answer) if order.sent => ("novo", "perguntas", "Respondido com a sua resposta"),
+        (State::Draft, Kind::Answer) => ("para_voce", "voce", "Sua resposta está no cartão"),
+        (State::Draft, Kind::Manager) => for_you(order.sent),
+        (State::Draft, Kind::Quote) if order.total_cents().is_none() => for_you(order.sent),
+        (State::Draft, Kind::Quote) => ("novo", "orcamento", "Orçamento no cartão"),
+    }
+}
+
+/// An order card as a line of the order events (memoria.rs). `o_que` is the table's own line; with
+/// none (a question, a request for the manager) a fixed label stands in: never the customer's words.
+pub fn event(account: u8, order: &Order, flow: Flow) -> crate::memoria::OrderEvent {
+    let (estado, robo, detalhe) = stage(order, flow);
+    let line = order.view(0).line;
+    let o_que = if !line.trim().is_empty() {
+        line
+    } else {
+        match order.kind {
+            Kind::Quote => "Pedido de impressão",
+            Kind::Question => "Pedido de impressão: falta informação",
+            Kind::Manager => "Pedido para o gerente",
+            Kind::Answer => "Pergunta de cliente",
+        }
+        .to_string()
+    };
+    crate::memoria::OrderEvent {
+        conta: account,
+        tipo: "balcao",
+        pedido: order.file.0.clone(),
+        // A chat with no name is shown by its number: the file never has it.
+        cliente: if super::model::unnamed(&order.chat, &order.name) { String::new() } else { order.name.clone() },
+        o_que,
+        valor_centavos: order.total_cents(),
+        pago: Some(order.paid),
+        estado,
+        robo,
+        detalhe: detalhe.to_string(),
+    }
+}
+
 /// The owner's chat from pedidos.json `avisar_numero` (digits only), or None when there is none.
 pub fn owner_chat(number: &str) -> Option<String> {
     let digits: String = number.chars().filter(char::is_ascii_digit).collect();
@@ -1938,6 +2017,88 @@ mod tests {
             assert_eq!(paper_unsaid("color", &conv(named)), None, "{named}");
         }
         assert_eq!(paper_unsaid("pb", &conv("10 em preto e branco")), None, "P&B is always plain paper");
+    }
+
+    #[test]
+    fn a_counter_order_goes_through_the_board_in_order() {
+        let config = Config::default();
+        let a4 = Asked { item: "pb".into(), quantity: 6, ..Asked::default() };
+        let mut o = order(&a4, &config);
+        let none = Flow::default();
+        let at = |o: &Order, flow: Flow| {
+            let (estado, robo, _) = stage(o, flow);
+            (estado, robo)
+        };
+        // A priced quote waiting on the card, then sent by itself, approved, paid, printed.
+        assert_eq!(stage(&o, none), ("novo", "orcamento", "Orçamento no cartão"));
+        o.sent = true;
+        o.state = State::Quoted;
+        assert_eq!(stage(&o, none), ("orcamento", "orcamento", "Orçamento enviado sozinho"));
+        o.state = State::Approved;
+        assert_eq!(stage(&o, none), ("aguardando_pix", "pix_impressao", "Cliente aprovou: falta o Pix"));
+        o.paid = true;
+        // Plain paper up to the limit: Coucou prints it by itself.
+        o.job = Some(Job { file: ("2".into(), "a.pdf".into()), pages: 3, copies: 2, sheets: 6, mono: true, duplex: false, paper: "A4", kind: "baratos".into(), couche: false });
+        assert_eq!(at(&o, Flow { alone: true, ..none }), ("imprimindo", "pix_impressao"));
+        assert_eq!(at(&o, Flow { alone: true, printing: true, ..none }), ("imprimindo", "pix_impressao"));
+        assert_eq!(stage(&o, Flow { alone: true, ..none }).2, stage(&o, Flow { alone: true, printing: true, ..none }).2, "written once");
+        // The print failed: the click is the owner's.
+        assert_eq!(at(&o, Flow { alone: true, failed: true, ..none }), ("para_voce", "voce"));
+        // Not alone: coated paper, or too big, waits for the click; and so does one Coucou cannot print.
+        assert_eq!(stage(&o, none), ("para_voce", "voce", "Pago: espera o seu clique em Imprimir"));
+        o.job.as_mut().unwrap().couche = true;
+        assert_eq!(stage(&o, none), ("para_voce", "voce", "Couchê: não imprimo sozinho"));
+        o.job = None;
+        assert_eq!(at(&o, none), ("para_voce", "voce"));
+        // Clicked: on the printer, then printed.
+        assert_eq!(at(&o, Flow { printing: true, ..none }), ("imprimindo", "pix_impressao"));
+        o.printed = true;
+        assert_eq!(stage(&o, none), ("pronto", "pix_impressao", "Impresso"));
+    }
+
+    #[test]
+    fn what_goes_to_the_owner_is_for_you_and_a_question_is_new() {
+        let config = Config::default();
+        let a4 = Asked { item: "pb".into(), quantity: 6, ..Asked::default() };
+        let base = order(&a4, &config);
+        let none = Flow::default();
+        // Questions, and answers already sent, are new; the manager's, a quote with no price and an
+        // answer waiting on the card are for the owner.
+        let question = |sent| Order { kind: Kind::Question, ask: "opa, preto e branco ou colorido?".into(), lines: vec![], sent, ..base.clone() };
+        assert_eq!(stage(&question(false), none).0, "novo");
+        assert_eq!(stage(&question(true), none), ("novo", "perguntas", "Pergunta enviada sozinha"));
+        let answer = |sent| Order { kind: Kind::Answer, ask: "Faz sim! R$ 60 o cento.".into(), lines: vec![], sent, ..base.clone() };
+        assert_eq!(stage(&answer(true), none), ("novo", "perguntas", "Respondido com a sua resposta"));
+        assert_eq!(stage(&answer(false), none), ("para_voce", "voce", "Sua resposta está no cartão"));
+        let manager = Order { kind: Kind::Manager, ask: "formato A2".into(), lines: vec![], sent: true, ..base.clone() };
+        assert_eq!(stage(&manager, none), ("para_voce", "voce", "Cliente avisado: o orçamento é com você"));
+        let past_the_table = order(&Asked { item: "pb".into(), quantity: 500, ..Asked::default() }, &config);
+        assert_eq!(past_the_table.total_cents(), None);
+        assert_eq!(stage(&past_the_table, none).0, "para_voce");
+    }
+
+    #[test]
+    fn an_order_event_has_no_phone_and_no_word_of_the_customer() {
+        let config = Config::default();
+        let secret = "me liga no 54 99999-0000 que eu pago amanha";
+        let a4 = Asked { item: "pb".into(), quantity: 6, note: secret.into(), ..Asked::default() };
+        let mut o = order(&a4, &config);
+        o.chat = "5554999990000@s.whatsapp.net".into();
+        o.note = secret.into();
+        o.ask = "o cliente disse: me liga no 54 99999-0000".into();
+        let event = event(1, &o, Flow::default());
+        assert_eq!((event.tipo, event.pedido.as_str(), event.cliente.as_str(), event.valor_centavos, event.pago), ("balcao", "2", "Ana", Some(6 * 100), Some(false)));
+        assert_eq!(event.o_que, "6 × impressão P&B, sulfite 75g");
+        let json = format!("{event:?}");
+        for forbidden in ["99999", "5554", secret, "me liga", "o cliente disse"] {
+            assert!(!json.contains(forbidden), "{forbidden} in {json}");
+        }
+        // A chat with no name is its number: the name goes.
+        o.name = "+5554999990000".into();
+        assert_eq!(super::event(1, &o, Flow::default()).cliente, "");
+        // A manager's order has no line of the table: a fixed label, never the reason the model wrote.
+        let manager = Order { kind: Kind::Manager, ask: "cliente quer cartão de visita para a Maria".into(), lines: vec![], ..o };
+        assert_eq!(super::event(1, &manager, Flow::default()).o_que, "Pedido para o gerente");
     }
 
     /// For windows/evals/pedidos/avaliar.py: the instructions the model gets, with the default table.

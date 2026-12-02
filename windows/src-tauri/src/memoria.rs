@@ -270,6 +270,239 @@ pub fn log_event(account: u8, chat: String, kind: &'static str, text: String, co
     });
 }
 
+// ── Order events ──────────────────────────────────────────────────────────────
+// `.coucou/pedidos-eventos.jsonl`, beside registro.jsonl: one line each time the card of an order (the
+// counter's or the print shop's) changes state, and one line each time the app opens. An outside
+// panel (the "Quadro de pedidos") only reads it. Appended, never rewritten. It holds no phone number
+// and nothing a customer wrote: only the customer's name as WhatsApp shows it, what was ordered
+// (the shop's own table), the amount, and a short fixed sentence of what Coucou did.
+
+const EVENTS_FILE: &str = "pedidos-eventos.jsonl";
+const EVENTS_OLD: &str = "pedidos-eventos.antigo.jsonl";
+/// The format's version, in every line.
+const EVENTS_FORMAT: u32 = 1;
+const MAX_WHAT_CHARS: usize = 160;
+const MAX_DETAIL_CHARS: usize = 120;
+const MAX_NAME_CHARS: usize = 60;
+const MAX_ID_CHARS: usize = 80;
+/// Where the name goes when it is a phone number, or nothing.
+const NO_NAME: &str = "Cliente sem nome";
+
+/// One order card, as the panel sees it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OrderEvent {
+    /// 1 or 2: the WhatsApp account that holds the card.
+    pub conta: u8,
+    /// "balcao" or "grafica".
+    pub tipo: &'static str,
+    /// Stable id: the id of the message that carries the file (never the order's number in memory).
+    pub pedido: String,
+    pub cliente: String,
+    pub o_que: String,
+    pub valor_centavos: Option<i64>,
+    pub pago: Option<bool>,
+    /// novo, orcamento, aguardando_pix, para_voce, imprimindo, pronto (encerrado is written here).
+    pub estado: &'static str,
+    /// orcamento, perguntas, pix_impressao, grafica or voce.
+    pub robo: &'static str,
+    pub detalhe: String,
+}
+
+/// One line of the file.
+#[derive(serde::Serialize)]
+struct EventLine<'a> {
+    v: u32,
+    quando: i64,
+    conta: u8,
+    pedido: &'a str,
+    cliente: &'a str,
+    o_que: &'a str,
+    valor_centavos: Option<i64>,
+    pago: Option<bool>,
+    estado: &'a str,
+    robo: &'a str,
+    detalhe: &'a str,
+    tipo: &'a str,
+}
+
+/// One line of text: spaces folded, no control characters, at most `max` characters.
+fn one_line_of(text: &str, max: usize) -> String {
+    let clean: String = text.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+    clean.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(max).collect()
+}
+
+/// A phone number is never in a line, whatever the line was made from: a run of 8 or more digits
+/// (spaces, dashes, brackets or a plus between them) becomes "…". The words of the lines are fixed
+/// or the shop's own, so this only ever catches a mistake.
+fn without_phones(text: &str) -> String {
+    fn flush(out: &mut String, run: &mut String, digits: &mut usize) {
+        if *digits >= 8 {
+            out.push('…');
+            out.extend(run.chars().rev().take_while(|c| *c == ' ').collect::<String>().chars());
+        } else {
+            out.push_str(run);
+        }
+        run.clear();
+        *digits = 0;
+    }
+    let (mut out, mut run, mut digits) = (String::new(), String::new(), 0);
+    for c in text.chars() {
+        let separator = matches!(c, ' ' | '-' | '(' | ')' | '+');
+        if c.is_ascii_digit() || (separator && (!run.is_empty() || matches!(c, '(' | '+'))) {
+            digits += usize::from(c.is_ascii_digit());
+            run.push(c);
+        } else {
+            flush(&mut out, &mut run, &mut digits);
+            out.push(c);
+        }
+    }
+    flush(&mut out, &mut run, &mut digits);
+    out
+}
+
+/// The message's id, as the gateway gives it. Some gateways build it from the chat's address
+/// ("false_5511999999999@c.us_3EB0…"): the parts that hold an address go, the rest is the same every time.
+fn stable_id(id: &str) -> String {
+    let kept: Vec<&str> = id.split('_').filter(|part| !part.contains('@')).collect();
+    let id = one_line_of(&kept.join("_"), MAX_ID_CHARS);
+    if id.is_empty() { "pedido".to_string() } else { id }
+}
+
+/// The name as WhatsApp shows it, unless it is (or holds) a phone number: the file never has one.
+fn customer_name(name: &str) -> String {
+    let name = one_line_of(name, MAX_NAME_CHARS);
+    if name.is_empty() || name.chars().filter(char::is_ascii_digit).count() >= 7 { NO_NAME.to_string() } else { name }
+}
+
+impl OrderEvent {
+    /// The same text in every field, and nothing the file does not say: what is written once is not
+    /// written again.
+    fn cleaned(mut self) -> OrderEvent {
+        self.pedido = stable_id(&self.pedido);
+        self.cliente = customer_name(&self.cliente);
+        self.o_que = one_line_of(&without_phones(&self.o_que), MAX_WHAT_CHARS);
+        self.detalhe = one_line_of(&without_phones(&self.detalhe), MAX_DETAIL_CHARS);
+        self
+    }
+
+    fn key(&self) -> String {
+        format!("{}~{}~{}", self.conta, self.tipo, self.pedido)
+    }
+
+    /// Nothing the panel shows differs (the name and the robot follow from the rest).
+    fn unchanged_since(&self, last: &OrderEvent) -> bool {
+        self.estado == last.estado && self.pago == last.pago && self.valor_centavos == last.valor_centavos && self.o_que == last.o_que && self.detalhe == last.detalhe
+    }
+
+    fn line(&self, now: i64) -> String {
+        let line = EventLine {
+            v: EVENTS_FORMAT,
+            quando: now,
+            conta: self.conta,
+            pedido: &self.pedido,
+            cliente: &self.cliente,
+            o_que: &self.o_que,
+            valor_centavos: self.valor_centavos,
+            pago: self.pago,
+            estado: self.estado,
+            robo: self.robo,
+            detalhe: &self.detalhe,
+            tipo: self.tipo,
+        };
+        serde_json::to_string(&line).unwrap_or_default()
+    }
+}
+
+/// The line written once each time the app opens: the cards of every account are gone.
+fn start_line(now: i64) -> String {
+    serde_json::json!({ "v": EVENTS_FORMAT, "quando": now, "inicio": true }).to_string()
+}
+
+/// What each order was when it was last written, so an unchanged one is not written again.
+static EVENTS_SEEN: LazyLock<Mutex<HashMap<String, OrderEvent>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+
+/// The lines go through one writer, in the order they were made: a card's states never swap places.
+static EVENTS_QUEUE: LazyLock<Mutex<Option<std::sync::mpsc::Sender<String>>>> = LazyLock::new(|| {
+    let (sender, lines) = std::sync::mpsc::channel::<String>();
+    let started = std::thread::Builder::new().name("pedidos-eventos".into()).spawn(move || {
+        for line in lines {
+            let _one = WRITING.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Err(err) = append_event(&vault().join(".coucou"), &line, MAX_LOG_BYTES) {
+                crate::log::line(format!("memoria: could not write the order events: {err}"));
+            }
+        }
+    });
+    Mutex::new(started.is_ok().then_some(sender))
+});
+
+fn queue_event(line: String) {
+    if line.is_empty() {
+        return;
+    }
+    if let Some(sender) = EVENTS_QUEUE.lock().unwrap_or_else(PoisonError::into_inner).as_ref() {
+        let _ = sender.send(line);
+    }
+}
+
+/// Adds a line to the events file, set aside as registro.jsonl is once it is past `max` bytes (a
+/// failed set-aside only lets the file grow: the line is written anyway).
+fn append_event(dir: &Path, line: &str, max: u64) -> std::io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    let path = dir.join(EVENTS_FILE);
+    if std::fs::metadata(&path).map(|m| m.len() > max).unwrap_or(false) {
+        if let Err(err) = std::fs::rename(&path, dir.join(EVENTS_OLD)) {
+            crate::log::line(format!("memoria: could not set the order events aside: {err}"));
+        }
+    }
+    use std::io::Write;
+    let mut file = std::fs::OpenOptions::new().create(true).append(true).open(&path)?;
+    // One write: a reader never sees half of a line followed by the rest.
+    file.write_all(format!("{line}\n").as_bytes())
+}
+
+/// The lines to write for `account`'s cards as they are now: one for each card that changed since it
+/// was last written, and one `encerrado` for each card that is no longer there (discarded, replaced
+/// by a new order of the same chat, or dropped when the list is full).
+pub(crate) fn events_to_write(seen: &mut HashMap<String, OrderEvent>, account: u8, current: Vec<OrderEvent>, now: i64) -> Vec<String> {
+    let current: Vec<OrderEvent> = current.into_iter().map(OrderEvent::cleaned).collect();
+    let alive: std::collections::HashSet<String> = current.iter().map(OrderEvent::key).collect();
+    let mine = format!("{account}~");
+    let mut gone: Vec<String> = seen.keys().filter(|k| k.starts_with(&mine) && !alive.contains(*k)).cloned().collect();
+    gone.sort();
+    let mut lines = Vec::new();
+    for key in gone {
+        if let Some(last) = seen.remove(&key) {
+            lines.push(OrderEvent { estado: "encerrado", detalhe: "Cartão encerrado".into(), ..last }.line(now));
+        }
+    }
+    for event in current {
+        let key = event.key();
+        if seen.get(&key).is_some_and(|last| event.unchanged_since(last)) {
+            continue;
+        }
+        lines.push(event.line(now));
+        seen.insert(key, event);
+    }
+    lines
+}
+
+/// Writes, in the background, what changed in `account`'s order cards (the counter's and the print
+/// shop's, all of them every time: what did not change is not written).
+pub fn log_order_events(account: u8, current: Vec<OrderEvent>) {
+    let now = crate::whatsapp::now_ms();
+    let mut seen = EVENTS_SEEN.lock().unwrap_or_else(PoisonError::into_inner);
+    // Queued while `seen` is held, so two calls never reach the writer out of turn.
+    for line in events_to_write(&mut seen, account, current, now) {
+        queue_event(line);
+    }
+}
+
+/// The app opened: written before any order, so the panel drops the cards of the last run.
+pub fn log_start() {
+    let _order = EVENTS_SEEN.lock().unwrap_or_else(PoisonError::into_inner);
+    queue_event(start_line(crate::whatsapp::now_ms()));
+}
+
 /// What the model is told about this customer, or None for someone new.
 pub fn context(chat: &str) -> Option<String> {
     let _one = WRITING.lock().unwrap_or_else(PoisonError::into_inner);
@@ -572,6 +805,157 @@ mod tests {
         assert_eq!(note_name(&store, "Zé: a/b|c", "+55 54 9999-1234"), "Zé a b c (final 1234).md");
         assert_eq!(note_name(&store, "", "+5554999991234"), "Cliente (final 1234).md");
         assert_eq!(notes_of(&format!("# Ana\n\n## Notas\n{NOTES_HINT}\n\n{START}\n## Pedidos")), "");
+    }
+
+    fn card(pedido: &str, estado: &'static str) -> OrderEvent {
+        OrderEvent {
+            conta: 1,
+            tipo: "balcao",
+            pedido: pedido.into(),
+            cliente: "Ana".into(),
+            o_que: "6 × impressão P&B, sulfite 75g".into(),
+            valor_centavos: Some(600),
+            pago: Some(false),
+            estado,
+            robo: "orcamento",
+            detalhe: "Orçamento enviado sozinho".into(),
+        }
+    }
+
+    fn json(line: &str) -> serde_json::Value {
+        serde_json::from_str(line).unwrap_or_else(|e| panic!("{line}: {e}"))
+    }
+
+    #[test]
+    fn a_card_is_written_when_something_the_panel_shows_changes() {
+        let mut seen = HashMap::new();
+        let first = events_to_write(&mut seen, 1, vec![card("m1", "orcamento")], 1000);
+        assert_eq!(first.len(), 1);
+        let line = json(&first[0]);
+        assert_eq!(line["v"], 1);
+        assert_eq!(line["quando"], 1000);
+        assert_eq!((line["conta"].as_u64(), line["tipo"].as_str(), line["pedido"].as_str(), line["cliente"].as_str()), (Some(1), Some("balcao"), Some("m1"), Some("Ana")));
+        assert_eq!((line["valor_centavos"].as_i64(), line["pago"].as_bool(), line["estado"].as_str(), line["robo"].as_str()), (Some(600), Some(false), Some("orcamento"), Some("orcamento")));
+        assert_eq!(line["o_que"], "6 × impressão P&B, sulfite 75g");
+        assert_eq!(line["detalhe"], "Orçamento enviado sozinho");
+        // The same card again, however many times: nothing is written.
+        for at in [2000, 3000] {
+            assert!(events_to_write(&mut seen, 1, vec![card("m1", "orcamento")], at).is_empty());
+        }
+        // Each of what the panel shows, changed alone, is a line; the robot and the name follow.
+        for change in [
+            OrderEvent { estado: "aguardando_pix", ..card("m1", "orcamento") },
+            OrderEvent { pago: Some(true), ..card("m1", "orcamento") },
+            OrderEvent { valor_centavos: None, ..card("m1", "orcamento") },
+            OrderEvent { o_que: "7 × impressão P&B, sulfite 75g".into(), ..card("m1", "orcamento") },
+            OrderEvent { detalhe: "Orçamento enviado por você".into(), ..card("m1", "orcamento") },
+        ] {
+            let mut seen = HashMap::new();
+            events_to_write(&mut seen, 1, vec![card("m1", "orcamento")], 1000);
+            assert_eq!(events_to_write(&mut seen, 1, vec![change.clone()], 2000).len(), 1, "{change:?}");
+            assert!(events_to_write(&mut seen, 1, vec![change], 3000).is_empty());
+        }
+        let mut seen = HashMap::new();
+        events_to_write(&mut seen, 1, vec![card("m1", "orcamento")], 1000);
+        assert!(events_to_write(&mut seen, 1, vec![OrderEvent { robo: "voce", cliente: "Ana Maria".into(), ..card("m1", "orcamento") }], 2000).is_empty());
+    }
+
+    #[test]
+    fn a_card_that_is_gone_is_closed_once() {
+        let mut seen = HashMap::new();
+        events_to_write(&mut seen, 1, vec![card("m1", "orcamento"), card("m2", "novo")], 1000);
+        let other_account = OrderEvent { conta: 2, ..card("m9", "novo") };
+        events_to_write(&mut seen, 2, vec![other_account.clone()], 1000);
+        // m1 is discarded, and a new order takes its place in the chat: the old one is closed, the new one written.
+        let lines = events_to_write(&mut seen, 1, vec![card("m2", "novo"), card("m3", "novo")], 2000);
+        let lines: Vec<serde_json::Value> = lines.iter().map(|l| json(l)).collect();
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert_eq!((lines[0]["pedido"].as_str(), lines[0]["estado"].as_str(), lines[0]["quando"].as_i64()), (Some("m1"), Some("encerrado"), Some(2000)), "the closing comes first");
+        assert_eq!((lines[1]["pedido"].as_str(), lines[1]["estado"].as_str()), (Some("m3"), Some("novo")));
+        assert_eq!(lines[0]["cliente"], "Ana", "what the card was is kept on its last line");
+        // Closed once: the next time there is nothing.
+        assert!(events_to_write(&mut seen, 1, vec![card("m2", "novo"), card("m3", "novo")], 3000).is_empty());
+        // The other account's cards are not touched by this account's list.
+        assert!(seen.contains_key(&other_account.key()));
+        // An empty list closes all of this account's cards, and only its own.
+        let lines = events_to_write(&mut seen, 1, Vec::new(), 4000);
+        assert_eq!(lines.len(), 2);
+        assert_eq!(seen.len(), 1);
+        // A card that comes back after it was closed is written again.
+        assert_eq!(events_to_write(&mut seen, 1, vec![card("m1", "orcamento")], 5000).len(), 1);
+    }
+
+    #[test]
+    fn the_events_file_begins_with_the_start_line_and_is_set_aside_past_its_size() {
+        let dir = temp().join(".coucou");
+        let file = || std::fs::read_to_string(dir.join(EVENTS_FILE)).unwrap_or_default();
+        let size = || std::fs::metadata(dir.join(EVENTS_FILE)).map(|m| m.len()).unwrap_or(0);
+        let max = 1000;
+        append_event(&dir, &start_line(1000), max).unwrap();
+        assert_eq!(json(file().trim_end()), serde_json::json!({ "v": 1, "quando": 1000, "inicio": true }));
+        assert!(file().ends_with('\n'));
+        // Lines are added, never rewritten, until the file is past its size.
+        let line = card("m1", "orcamento").cleaned().line(2000);
+        let mut counted = 1;
+        while size() <= max {
+            append_event(&dir, &line, max).unwrap();
+            counted += 1;
+            assert_eq!(file().lines().count(), counted);
+            assert!(!dir.join(EVENTS_OLD).exists(), "under its size it stays one file");
+        }
+        // Past its size the file is set aside as .antigo.jsonl, and the line goes to a new file.
+        append_event(&dir, &line, max).unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join(EVENTS_OLD)).unwrap().lines().count(), counted);
+        assert_eq!(file().lines().count(), 1);
+        // The next time the old one is replaced: never more than these two files.
+        while size() <= max {
+            append_event(&dir, &line, max).unwrap();
+        }
+        append_event(&dir, &line, max).unwrap();
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
+        let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+    }
+
+    #[test]
+    fn no_line_has_a_phone_or_a_word_of_the_customer() {
+        // A name that is a number (WhatsApp shows the number when it has no name), or holds one.
+        for name in ["+55 54 99999-0000", "5554999990000", "Ana 54999990000", "(54) 99999-0000", ""] {
+            assert_eq!(customer_name(name), NO_NAME, "{name}");
+        }
+        assert_eq!(customer_name("  Ana\u{0}   Maria "), "Ana Maria");
+        // The id keeps its message part, and loses an address some gateways build into it.
+        assert_eq!(stable_id("3EB0A1B2C3D4"), "3EB0A1B2C3D4");
+        assert_eq!(stable_id("false_5511999999999@c.us_3EB0A1B2"), "false_3EB0A1B2");
+        assert_eq!(stable_id("5511999999999@s.whatsapp.net"), "pedido");
+        assert_eq!(card("true_5511999999999@c.us_ABC", "novo").cleaned().pedido, "true_ABC");
+        // A number that slipped into a line is cut out of it, whatever the field.
+        assert_eq!(without_phones("me liga no 54 99999-0000 ok"), "me liga no … ok");
+        assert_eq!(without_phones("(54) 3333-4444"), "…");
+        assert_eq!(without_phones("+55 54 99999-0000"), "…");
+        assert_eq!(without_phones("OS 12084 · 5 talões 15×21, 2 vias de 50 jogos, numerado de 1.201 a 1.450"), "OS 12084 · 5 talões 15×21, 2 vias de 50 jogos, numerado de 1.201 a 1.450");
+        let mut seen = HashMap::new();
+        let said = "me liga no 54 99999-0000 que eu pago amanhã";
+        let cards = vec![
+            OrderEvent { cliente: "+55 54 99999-0000".into(), ..card("m1", "novo") },
+            OrderEvent { cliente: format!("Beto\n{said}"), o_que: format!("6 × impressão\n{said}"), detalhe: said.into(), ..card("m2", "novo") },
+        ];
+        let all = events_to_write(&mut seen, 1, cards, 1000).join("\n") + "\n" + &start_line(900);
+        assert!(!all.contains("99999") && !all.contains("5554") && !all.contains("54 9"), "a phone number in {all}");
+        // Every line is one JSON object on one line, with only the contract's names.
+        for line in all.lines() {
+            let line = json(line);
+            let names: Vec<&str> = line.as_object().unwrap().keys().map(String::as_str).collect();
+            let expected: &[&str] = if line.get("inicio").is_some() {
+                &["v", "quando", "inicio"]
+            } else {
+                &["v", "quando", "conta", "pedido", "cliente", "o_que", "valor_centavos", "pago", "estado", "robo", "detalhe", "tipo"]
+            };
+            assert_eq!(names, expected);
+            assert!(!line.to_string().contains('\n'));
+        }
+        // The fields are cut to their size.
+        let long = OrderEvent { o_que: "x".repeat(500), detalhe: "y".repeat(500), ..card("m3", "novo") }.cleaned();
+        assert_eq!((long.o_que.chars().count(), long.detalhe.chars().count()), (MAX_WHAT_CHARS, MAX_DETAIL_CHARS));
     }
 
     #[test]
