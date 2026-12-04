@@ -1091,7 +1091,9 @@ fn order_step(c: &mut Ctl, key: &str, text: &str) {
         return;
     }
     let Some(conversation) = c.inbox.conversations.get(key) else { return };
-    if !orders::worth_reading(conversation) {
+    // A picture alone is read too: here the customer has no quote open (Quoted and Approved returned
+    // above), so it is not a receipt, and the model asks what is wanted.
+    if !(orders::worth_reading(conversation) || orders::has_picture(conversation)) {
         // A question with no file ("vocês fazem banner?"): read for an owner's answer, or noted.
         let loose = !SECOND && !conversation.is_group && orders::file_of(conversation).is_none() && orders::is_question(text);
         let card = c.orders.iter().any(|(_, o)| o.chat == key && o.state == orders::State::Draft);
@@ -3380,6 +3382,39 @@ mod tests {
         assert_eq!(order_reply(&c, chat).as_deref(), Some("opa, preto e branco ou colorido?"));
         c.orders.iter_mut().find(|(n, _)| *n == id).unwrap().1.sent = true;
         assert_eq!(order_reply(&c, chat), None);
+    }
+
+    fn picture_from(id: &str, chat: &str) -> Message {
+        let mut m = msg(id, chat, "");
+        m.media = model::Media::Image;
+        m
+    }
+
+    #[test]
+    fn a_picture_alone_is_read_unless_the_customer_has_a_quote_open() {
+        let chat = "5511999990000@s.whatsapp.net";
+        // No order yet: a picture alone queues the conversation, so the model can ask what is wanted.
+        let mut c = fresh_ctl();
+        ingest(&mut c, vec![msg("1", chat, "Bom dia"), picture_from("2", chat)]);
+        assert_eq!(c.order_queue, [chat]);
+        ingest(&mut c, vec![picture_from("3", chat)]);
+        assert_eq!(c.order_queue.len(), 1, "more pictures queue nothing more");
+
+        // A quote is open: a picture is maybe the receipt, read by receipt_step and not as a new order.
+        let mut c = fresh_ctl();
+        ingest(&mut c, vec![file_from("1", chat), msg("2", chat, "quero 6 folhas coloridas")]);
+        c.order_queue.clear();
+        assert!(place_order(&mut c, draft(chat, "1")).is_some());
+        c.orders[0].1.state = orders::State::Quoted;
+        ingest(&mut c, vec![picture_from("3", chat)]);
+        assert_eq!(c.receipt_queue.len(), 1, "the picture is checked as a receipt");
+
+        // The owner's own pictures, and a group's, never start an order.
+        let mut c = fresh_ctl();
+        let mut mine = picture_from("4", chat);
+        mine.from_me = true;
+        ingest(&mut c, vec![mine, picture_from("5", "120363000000000000@g.us")]);
+        assert!(c.order_queue.is_empty());
     }
 
     #[test]

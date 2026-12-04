@@ -32,3 +32,8 @@
 {"id": "so-o-arquivo", "fonte": "real 26/11: cliente mandou Ola e um PDF, sem dizer mais nada", "conversa": ["Cliente: Ola", "Cliente: [arquivo: 1.pdf, 3 páginas]"], "espera": {"tipo": ["perguntar"]}}
 {"id": "so-o-arquivo-sem-paginas", "fonte": "sintético", "conversa": ["Cliente: [arquivo: trabalho final.docx]"], "espera": {"tipo": ["perguntar"]}}
 {"id": "so-comprovante-pdf", "fonte": "sintético", "conversa": ["Cliente: [arquivo: Comprovante_Pix_26112026.pdf, 1 página]"], "espera": {"tipo": ["ignorar"]}}
+{"id": "foto-so-duas", "fonte": "real 26/11: Oi + 2 fotos, sem texto", "conversa": ["Cliente: Oi", "Cliente: [arquivo: imagem]", "Cliente: [arquivo: imagem]"], "espera": {"tipo": ["perguntar"]}}
+{"id": "foto-bom-dia-quatro", "fonte": "real 27/11: Bom dia + 4 fotos", "conversa": ["Cliente: Bom dia", "Cliente: [arquivo: imagem]", "Cliente: [arquivo: imagem]", "Cliente: [arquivo: imagem]", "Cliente: [arquivo: imagem]"], "espera": {"tipo": ["perguntar"]}}
+{"id": "foto-seis", "fonte": "real 26/11: 6 fotos seguidas", "conversa": ["Cliente: [arquivo: imagem]", "Cliente: [arquivo: imagem]", "Cliente: [arquivo: imagem]", "Cliente: [arquivo: imagem]", "Cliente: [arquivo: imagem]", "Cliente: [arquivo: imagem]"], "espera": {"tipo": ["perguntar"]}}
+{"id": "foto-no-meio-de-conversa-pessoal", "fonte": "sintético: amigo da família", "conversa": ["Loja: e aí, vamos jogar bola amanhã cedo?", "Cliente: vamos sim, leva a bola", "Cliente: olha o gol que eu fiz ontem", "Cliente: [arquivo: imagem]"], "espera": {"tipo": ["ignorar"]}}
+{"id": "foto-e-quero-imprimir", "fonte": "sintético", "conversa": ["Cliente: [arquivo: imagem]", "Cliente: quero 3 dessa colorida no ofício"], "espera": {"tipo": ["pedido"], "item": ["color"], "quantidade": [3]}}

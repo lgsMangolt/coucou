@@ -19,3 +19,6 @@ Cada rodada: linha de base → erros classificados → uma mudança pequena por 
 
 ## Como colher casos novos (0.20.0)
 O Coucou anota em `Documentos\Coucou\Memória\.coucou\registro.jsonl` o que respondeu/sugeriu e o que o Lucas mandou depois. `python evals/colher.py` grava em `.coucou/candidatos.jsonl` (no cofre) as vezes em que o Lucas respondeu diferente. Antes de copiar um candidato para `evals/pedidos`, troque nomes, telefones e endereços: esta pasta vai para o fork público.
+
+## Rodada 2 — 03/12/2026 (0.23.1)
+**O que apareceu:** 5 das 7 conversas sem resposta de 26 e 27/11 eram só fotos (o Coucou só abria conversa com documento ou palavra de impressão). **Mudança:** foto sozinha, sem orçamento aberto do cliente, vira a pergunta de abertura (regra decidida pelo Lucas); foto no meio de conversa pessoal é ignorada. **Evidência:** 5 casos novos de foto, todos certos nas 3 rodadas de dev (38, 38 e 39 de 39; o erro que sobra é `so-o-segundo-arquivo`, que já oscilava); prova 6/6 três vezes (uma rodada isolada errou o convite 4 por folha: oscilação do modelo). **Revisar quando:** alguém que não é cliente receber a pergunta por mandar foto.

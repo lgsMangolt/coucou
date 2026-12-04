@@ -561,6 +561,12 @@ pub fn worth_reading(conversation: &Conversation) -> bool {
     theirs().any(|m| matches!(m.media, Media::Document { .. })) || theirs().any(|m| mentions_printing(&m.text))
 }
 
+/// A picture the customer sent in the last messages. By itself it is read only while that customer
+/// has no quote open (mod.rs order_step): with one, a picture may be the receipt.
+pub fn has_picture(conversation: &Conversation) -> bool {
+    !conversation.is_group && recent(conversation).iter().any(|m| !m.from_me && matches!(m.media, Media::Image))
+}
+
 const YES: [&str; 20] = [
     "sim", "ok", "okay", "pode", "aprovado", "aprovo", "aprovada", "fechado", "fechou", "confirmo", "confirmado", "manda", "bora", "beleza", "blz",
     "isso", "claro", "perfeito", "combinado", "certo",
@@ -620,14 +626,16 @@ When the customer gives no number of copies, it is one copy of each file: add up
 2. {{\"perguntar\": \"the question\"}}: the customer wants something printed but what is needed to price it is \
 not in the messages: colour (P&B or colorida) and paper when they matter, or the number of copies when the pages \
 of a file are not known. Ask only what is missing, in one short message. When the pages of the file are known, \
-say how many it has. When the customer sent only the file and never said what they want, open the conversation in \
-that one message: say you got the file (and its pages), and ask whether it is to print, P&B or colorida, on folha \
-ofício, and how many copies, for example \"opa! recebi o arquivo, tem 3 páginas. é pra imprimir? preto e branco ou \
-colorido, na folha ofício mesmo? quantas cópias?\". {STYLE}\n\
+say how many it has. When the customer sent only a file or only pictures and never said what they want, open the \
+conversation in that one message: say you got the file (and its pages) or the picture, and ask whether it is to \
+print, P&B or colorida, on folha ofício, and how many copies, for example \"opa! recebi o arquivo, tem 3 páginas. é \
+pra imprimir? preto e branco ou colorido, na folha ofício mesmo? quantas cópias?\" or \"opa! recebi as fotos. é pra \
+imprimir? preto e branco ou colorido, na folha ofício mesmo? quantas de cada?\". {STYLE}\n\
 3. {{\"gerente\": \"a few words in Brazilian Portuguese saying what is outside the table\"}}: something asked is \
 not in the table: another paper or product (cartão de visita, adesivo, papel foto, envelope, banner, lona), a \
 delivery, a discount, a special price, a deadline promise, or anything you would have to guess. Never invent a price, a deadline or a line of the table.\n\
-4. {{\"ignorar\": true}}: not about printing (payment receipts, boletos, chit-chat), or only the shop talking.\n\
+4. {{\"ignorar\": true}}: not about printing (payment receipts, boletos, chit-chat; a picture in the middle of a \
+personal chat with family or friends is not a print job), or only the shop talking.\n\
 5. {{\"resposta\": N}}: an \"Owner's answers\" block may follow the conversation, numbered questions the shop's \
 owner already answered. When what the customer asks would go to {{\"gerente\"}} and it is the same request as \
 answer N (same product or same question), answer with its number: Coucou sends the owner's words as they are. \

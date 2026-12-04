@@ -2,6 +2,46 @@
   "about": "What's new, shown once in the island after Coucou updates itself (src/whats-new/). Every Windows and Linux release adds its entry here, in the 14 languages: 1 to 4 items, a short title and one line each, an icon from scripts/test-whats-new.py. python3 scripts/test-whats-new.py checks it.",
   "releases": [
     {
+      "version": "0.23.1",
+      "items": [
+        {
+          "icon": "sparkles",
+          "title": {
+            "en": "Just the photo",
+            "zh-Hans": "只发照片也行",
+            "hi": "सिर्फ़ फ़ोटो",
+            "es": "Solo la foto",
+            "ar": "الصورة وحدها",
+            "fr": "Juste la photo",
+            "bn": "শুধু ছবি",
+            "pt-BR": "Só a foto",
+            "ru": "Только фото",
+            "id": "Hanya foto",
+            "de": "Nur das Foto",
+            "tr": "Yalnızca fotoğraf",
+            "ko": "사진만 보내도",
+            "ja": "写真だけでも"
+          },
+          "detail": {
+            "en": "A photo sent with no words now opens the conversation: Coucou asks what is wanted.",
+            "zh-Hans": "只发来照片、没有文字时也会开启对话：Coucou 会询问需求。",
+            "hi": "बिना शब्दों की फ़ोटो भी बातचीत खोलती है: Coucou पूछता है क्या चाहिए।",
+            "es": "Una foto sin texto ahora abre la conversación: Coucou pregunta qué se quiere.",
+            "ar": "الصورة دون نص تفتح المحادثة الآن: يسأل Coucou عمّا يريده العميل.",
+            "fr": "Une photo sans texte ouvre maintenant la conversation : Coucou demande ce qu’il faut.",
+            "bn": "লেখা ছাড়া ছবিও এখন কথোপকথন খোলে: Coucou জিজ্ঞেস করে কী চাই।",
+            "pt-BR": "Foto mandada sem texto agora abre a conversa: o Coucou pergunta o que a pessoa quer.",
+            "ru": "Фото без слов теперь открывает диалог: Coucou уточняет, что нужно.",
+            "id": "Foto tanpa teks kini membuka percakapan: Coucou menanyakan keperluannya.",
+            "de": "Ein Foto ohne Text eröffnet jetzt das Gespräch: Coucou fragt nach dem Wunsch.",
+            "tr": "Metinsiz fotoğraf artık sohbeti açar: Coucou ne istendiğini sorar.",
+            "ko": "글 없이 보낸 사진도 대화를 열고, Coucou가 원하는 것을 묻습니다.",
+            "ja": "文字のない写真でも会話を開き、Coucouが希望を尋ねます。"
+          }
+        }
+      ]
+    },
+    {
       "version": "0.23.0",
       "items": [
         {
