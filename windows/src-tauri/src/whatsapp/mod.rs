@@ -560,6 +560,8 @@ pub fn start(app: &AppHandle, active_integrations: &[String]) {
             crate::memoria::ensure_vault();
             let _ = orders::load();
         });
+        // Reopened by the watchdog after a crash or a hang: the owner is told, once.
+        spawn(tell_reopened());
     }
     update();
 }
@@ -1237,6 +1239,36 @@ fn note_you_in(c: &mut Ctl, chat: &str, text: &str) {
     if recent {
         crate::memoria::log_event(account(), chat.to_string(), "voce", text.to_string(), Vec::new());
     }
+}
+
+/// What the watchdog (scripts/vigia.ps1) left when it reopened Coucou: why, since when, and when.
+fn reopened_text(json: &serde_json::Value) -> Option<String> {
+    let field = |k: &str| json.get(k).and_then(serde_json::Value::as_str).map(str::trim).filter(|v| !v.is_empty() && v.len() <= 40);
+    let (why, since, again) = (field("motivo")?, field("desde")?, field("reaberto")?);
+    Some(format!(
+        "⚠️ Coucou: {why} e foi reaberto sozinho. Ficou fora do ar de {since} até {again}. O que os clientes mandaram nesse intervalo não foi respondido: confira as conversas."
+    ))
+}
+
+/// The watchdog's note is read once Coucou is connected, sent to the owner and removed.
+async fn tell_reopened() {
+    let path = crate::settings::local_dir().join("reaberto-pelo-vigia.json");
+    let Ok(bytes) = std::fs::read(&path) else { return };
+    let text = std::str::from_utf8(bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&bytes)).ok().and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok()).and_then(|j| reopened_text(&j));
+    let Some(text) = text else {
+        let _ = std::fs::remove_file(&path);
+        return;
+    };
+    // The gateway takes a little to connect: up to two minutes.
+    for _ in 0..12 {
+        if ctl().provider.is_some() {
+            tell_owner(text);
+            let _ = std::fs::remove_file(&path);
+            return;
+        }
+        tokio::time::sleep(Duration::from_secs(10)).await;
+    }
+    // Not connected: the note stays for the next start.
 }
 
 /// The same warning goes to the owner at most once in this long.
@@ -3388,6 +3420,18 @@ mod tests {
         let mut m = msg(id, chat, "");
         m.media = model::Media::Image;
         m
+    }
+
+    #[test]
+    fn the_watchdogs_note_becomes_one_warning_for_the_owner() {
+        let note = serde_json::json!({"motivo": "travou", "desde": "03/12 21:29", "reaberto": "03/12 22:44"});
+        assert_eq!(
+            reopened_text(&note).as_deref(),
+            Some("⚠️ Coucou: travou e foi reaberto sozinho. Ficou fora do ar de 03/12 21:29 até 03/12 22:44. O que os clientes mandaram nesse intervalo não foi respondido: confira as conversas.")
+        );
+        for bad in [serde_json::json!({}), serde_json::json!({"motivo": "x", "desde": "", "reaberto": "y"}), serde_json::json!({"motivo": "x".repeat(80), "desde": "a", "reaberto": "b"})] {
+            assert_eq!(reopened_text(&bad), None);
+        }
     }
 
     #[test]

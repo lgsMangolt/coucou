@@ -2,6 +2,46 @@
   "about": "What's new, shown once in the island after Coucou updates itself (src/whats-new/). Every Windows and Linux release adds its entry here, in the 14 languages: 1 to 4 items, a short title and one line each, an icon from scripts/test-whats-new.py. python3 scripts/test-whats-new.py checks it.",
   "releases": [
     {
+      "version": "0.23.2",
+      "items": [
+        {
+          "icon": "shield",
+          "title": {
+            "en": "Watchdog",
+            "zh-Hans": "看门狗",
+            "hi": "निगरानी",
+            "es": "Vigilante",
+            "ar": "الحارس",
+            "fr": "Veilleur",
+            "bn": "প্রহরী",
+            "pt-BR": "Vigia",
+            "ru": "Сторож",
+            "id": "Penjaga",
+            "de": "Wächter",
+            "tr": "Bekçi",
+            "ko": "감시기",
+            "ja": "見張り"
+          },
+          "detail": {
+            "en": "If Coucou crashes or freezes, Windows reopens it and you get a WhatsApp note.",
+            "zh-Hans": "Coucou 崩溃或卡死时，Windows 会自动重开它，并向你的 WhatsApp 发提醒。",
+            "hi": "Coucou क्रैश या फ़्रीज़ हो तो Windows उसे फिर खोलता है और WhatsApp पर सूचना भेजता है।",
+            "es": "Si Coucou se cae o se congela, Windows lo reabre y te avisa por WhatsApp.",
+            "ar": "إذا تعطّل Coucou أو تجمّد يعيد Windows فتحه ويرسل لك تنبيهًا على واتساب.",
+            "fr": "Si Coucou plante ou se fige, Windows le rouvre et vous prévient sur WhatsApp.",
+            "bn": "Coucou ক্র্যাশ বা আটকে গেলে Windows আবার খোলে এবং WhatsApp-এ জানায়।",
+            "pt-BR": "Se o Coucou cair ou travar, o Windows o reabre e você recebe um aviso no WhatsApp.",
+            "ru": "Если Coucou упадёт или зависнет, Windows откроет его снова и пришлёт сообщение в WhatsApp.",
+            "id": "Jika Coucou mogok atau macet, Windows membukanya lagi dan Anda dapat pesan WhatsApp.",
+            "de": "Stürzt Coucou ab oder hängt es, öffnet Windows es neu und Sie erhalten eine WhatsApp-Nachricht.",
+            "tr": "Coucou çökerse ya da donarsa Windows onu yeniden açar ve WhatsApp'a haber verir.",
+            "ko": "Coucou가 멈추거나 꺼지면 Windows가 다시 열고 WhatsApp으로 알려 줍니다.",
+            "ja": "Coucouが落ちたりフリーズしたら、Windowsが再起動してWhatsAppでお知らせします。"
+          }
+        }
+      ]
+    },
+    {
       "version": "0.23.1",
       "items": [
         {

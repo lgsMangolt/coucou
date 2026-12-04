@@ -409,6 +409,9 @@ fn open_file_in_vscode(path: String) -> bool {
     false
 }
 
+/// The mark a normal quit leaves in the local folder (scripts/vigia.ps1 reads it).
+const WATCHDOG_CLOSED_FLAG: &str = "fechado.flag";
+
 #[tauri::command]
 fn quit_app(app: AppHandle) {
     app.exit(0);
@@ -1173,6 +1176,8 @@ pub fn run() {
         ])
         .setup(move |app| {
             let handle = app.handle().clone();
+            // Open again: the watchdog (scripts/vigia.ps1) must reopen Coucou if it falls from now on.
+            let _ = std::fs::remove_file(settings::local_dir().join(WATCHDOG_CLOSED_FLAG));
             secrets::warm_up();
             app.manage(phone_link::PhoneLink::new(handle.clone()));
             tray::build(&handle)?;
@@ -1238,6 +1243,9 @@ pub fn run() {
         .run(|app, event| {
             // Withdraw the phone link's announcement on the local network before the process ends.
             if let tauri::RunEvent::Exit = event {
+                // A normal quit (tray, Settings, an update) leaves this mark so the watchdog leaves
+                // Coucou closed. A crash or a hang never gets here, and the watchdog reopens it.
+                let _ = std::fs::write(settings::local_dir().join(WATCHDOG_CLOSED_FLAG), "1");
                 phone_link::stop_on_exit(app);
                 notes::shutdown(app);
                 // GOWA started by Coucou stops with it; the conversations were only in memory.

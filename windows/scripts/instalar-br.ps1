@@ -32,6 +32,12 @@ if (-not $p.WaitForExit($EsperaSegundos * 1000)) { Log 'o instalador demorou dem
 Log ("instalador terminou com codigo " + $p.ExitCode)
 if ($p.ExitCode -ne 0) { exit $p.ExitCode }
 
+# O vigia (reabre o Coucou se ele cair ou travar) fica instalado e atualizado junto com o app.
+$vigia = Join-Path $PSScriptRoot 'vigia-instalar.ps1'
+if (Test-Path $vigia) {
+  try { & $vigia | ForEach-Object { Log $_ } } catch { Log ("vigia: " + $_.Exception.Message) }
+}
+
 $exe = Join-Path $env:LOCALAPPDATA 'Coucou\coucou.exe'
 Log ("programa instalado: " + $exe + " (" + (Get-Item $exe).Length + " bytes)")
 if (-not $NaoAbrir -and (Test-Path $exe)) { Start-Process -FilePath $exe; Log 'Coucou aberto' }
