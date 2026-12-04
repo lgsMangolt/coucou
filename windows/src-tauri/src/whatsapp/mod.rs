@@ -2153,6 +2153,44 @@ fn place_order(c: &mut Ctl, order: orders::Order) -> Option<u64> {
     Some(id)
 }
 
+/// A customer's messages are read once they have been quiet this long: people send a file, then
+/// the amount, then the paper in separate messages, and one reading sees all of it.
+const CUSTOMER_QUIET_MS: i64 = 60_000;
+/// But never wait longer than this for a customer who keeps writing.
+const CUSTOMER_WAIT_MAX_MS: i64 = 180_000;
+
+/// Waits until the customer has been quiet for CUSTOMER_QUIET_MS (at most CUSTOMER_WAIT_MAX_MS).
+/// False when another wait for the same chat is already running (it will read everything) or
+/// Coucou was restarted meanwhile.
+async fn customer_settled(gen: u64, chat: &str) -> bool {
+    let key = format!("espera:{chat}");
+    {
+        let mut c = ctl();
+        if c.generation != gen || !c.order_reading.insert(key.clone()) {
+            return false;
+        }
+    }
+    let start = gateway::now_ms();
+    loop {
+        let now = gateway::now_ms();
+        let idle = {
+            let c = ctl();
+            if c.generation != gen {
+                return false;
+            }
+            c.inbox.conversations.get(chat).map_or(CUSTOMER_QUIET_MS, |conv| now - conv.last_activity)
+        };
+        if idle >= CUSTOMER_QUIET_MS || now - start >= CUSTOMER_WAIT_MAX_MS {
+            break;
+        }
+        let rest = (CUSTOMER_QUIET_MS - idle).clamp(1_000, 10_000);
+        tokio::time::sleep(Duration::from_millis(rest as u64)).await;
+    }
+    let mut c = ctl();
+    c.order_reading.remove(&key);
+    c.generation == gen
+}
+
 fn after_ingest(gen: u64, fresh: Option<String>, groups: Vec<String>) {
     if let Some(name) = fresh {
         pill(PillEvent::Message { name });
@@ -2175,10 +2213,18 @@ fn after_ingest(gen: u64, fresh: Option<String>, groups: Vec<String>) {
         spawn(answer_audio(gen, chat));
     }
     for chat in questions {
-        spawn(read_question(gen, chat));
+        spawn(async move {
+            if customer_settled(gen, &chat).await {
+                read_question(gen, chat).await;
+            }
+        });
     }
     for chat in queued {
-        spawn(read_order(gen, chat));
+        spawn(async move {
+            if customer_settled(gen, &chat).await {
+                read_order(gen, chat).await;
+            }
+        });
     }
     for (chat, message) in receipts {
         spawn(read_receipt(gen, chat, message));

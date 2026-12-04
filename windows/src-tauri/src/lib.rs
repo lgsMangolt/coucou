@@ -412,8 +412,16 @@ fn open_file_in_vscode(path: String) -> bool {
 /// The mark a normal quit leaves in the local folder (scripts/vigia.ps1 reads it).
 const WATCHDOG_CLOSED_FLAG: &str = "fechado.flag";
 
+/// Leaves the mark for the watchdog. Written when the quit is asked for (not only at the very end),
+/// so it is there even if the process ends before the exit event.
+pub(crate) fn mark_closed_on_purpose() {
+    let _ = std::fs::write(settings::local_dir().join(WATCHDOG_CLOSED_FLAG), "1");
+    log::line("quit: marked as closed on purpose (watchdog stays away)");
+}
+
 #[tauri::command]
 fn quit_app(app: AppHandle) {
+    mark_closed_on_purpose();
     app.exit(0);
 }
 
@@ -1245,7 +1253,7 @@ pub fn run() {
             if let tauri::RunEvent::Exit = event {
                 // A normal quit (tray, Settings, an update) leaves this mark so the watchdog leaves
                 // Coucou closed. A crash or a hang never gets here, and the watchdog reopens it.
-                let _ = std::fs::write(settings::local_dir().join(WATCHDOG_CLOSED_FLAG), "1");
+                mark_closed_on_purpose();
                 phone_link::stop_on_exit(app);
                 notes::shutdown(app);
                 // GOWA started by Coucou stops with it; the conversations were only in memory.

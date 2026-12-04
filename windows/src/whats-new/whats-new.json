@@ -2,6 +2,46 @@
   "about": "What's new, shown once in the island after Coucou updates itself (src/whats-new/). Every Windows and Linux release adds its entry here, in the 14 languages: 1 to 4 items, a short title and one line each, an icon from scripts/test-whats-new.py. python3 scripts/test-whats-new.py checks it.",
   "releases": [
     {
+      "version": "0.23.3",
+      "items": [
+        {
+          "icon": "clock",
+          "title": {
+            "en": "Waits for the customer",
+            "zh-Hans": "等客户说完",
+            "hi": "ग्राहक का इंतज़ार",
+            "es": "Espera al cliente",
+            "ar": "ينتظر العميل",
+            "fr": "Attend le client",
+            "bn": "গ্রাহকের অপেক্ষা",
+            "pt-BR": "Espera o cliente",
+            "ru": "Ждёт клиента",
+            "id": "Menunggu pelanggan",
+            "de": "Wartet auf Kunden",
+            "tr": "Müşteriyi bekler",
+            "ko": "고객을 기다림",
+            "ja": "お客様を待つ"
+          },
+          "detail": {
+            "en": "Coucou waits a minute of silence before reading an order, so it sees the whole request.",
+            "zh-Hans": "Coucou 等客户安静一分钟再读订单，一次看完整个请求。",
+            "hi": "Coucou ऑर्डर पढ़ने से पहले एक मिनट चुप्पी का इंतज़ार करता है, ताकि पूरा अनुरोध दिखे।",
+            "es": "Coucou espera un minuto en silencio antes de leer un pedido y ve toda la solicitud.",
+            "ar": "ينتظر Coucou دقيقة من الصمت قبل قراءة الطلب ليرى الطلب كاملًا.",
+            "fr": "Coucou attend une minute de silence avant de lire une commande et voit toute la demande.",
+            "bn": "অর্ডার পড়ার আগে Coucou এক মিনিট চুপ থাকে, যাতে পুরো অনুরোধ দেখতে পায়।",
+            "pt-BR": "O Coucou espera 1 minuto de silêncio antes de ler o pedido e vê tudo o que o cliente pediu.",
+            "ru": "Coucou ждёт минуту тишины перед чтением заказа и видит запрос целиком.",
+            "id": "Coucou menunggu semenit hening sebelum membaca pesanan, jadi melihat seluruh permintaan.",
+            "de": "Coucou wartet eine Minute Ruhe, bevor es eine Bestellung liest, und sieht die ganze Anfrage.",
+            "tr": "Coucou siparişi okumadan önce bir dakika sessizlik bekler ve isteğin tamamını görür.",
+            "ko": "Coucou는 주문을 읽기 전 1분간 조용해지길 기다려 요청 전체를 봅니다.",
+            "ja": "Coucouは注文を読む前に1分静かになるのを待ち、依頼の全体を見ます。"
+          }
+        }
+      ]
+    },
+    {
       "version": "0.23.2",
       "items": [
         {
