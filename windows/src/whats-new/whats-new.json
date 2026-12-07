@@ -2,6 +2,46 @@
   "about": "What's new, shown once in the island after Coucou updates itself (src/whats-new/). Every Windows and Linux release adds its entry here, in the 14 languages: 1 to 4 items, a short title and one line each, an icon from scripts/test-whats-new.py. python3 scripts/test-whats-new.py checks it.",
   "releases": [
     {
+      "version": "0.25.1",
+      "items": [
+        {
+          "icon": "chat",
+          "title": {
+            "en": "Small talk",
+            "zh-Hans": "寒暄",
+            "hi": "बातचीत",
+            "es": "Charla",
+            "ar": "محادثة",
+            "fr": "Petite causette",
+            "bn": "আলাপ",
+            "pt-BR": "Papo com o cliente",
+            "ru": "Беседа",
+            "id": "Obrolan",
+            "de": "Smalltalk",
+            "tr": "Sohbet",
+            "ko": "가벼운 대화",
+            "ja": "あいさつ"
+          },
+          "detail": {
+            "en": "Coucou greets new customers in their own tone and steers to printing. No more 'manager' replies to chit-chat.",
+            "zh-Hans": "Coucou 以新客户的语气问候并引导到打印。闲聊不再回复“转给经理”。",
+            "hi": "Coucou नए ग्राहक का उसी लहजे में स्वागत कर छपाई की ओर ले जाता है। बातचीत पर अब 'मैनेजर' जवाब नहीं।",
+            "es": "Coucou saluda a clientes nuevos en su tono y los lleva a imprimir. Sin «gerente» para charla suelta.",
+            "ar": "يرحب Coucou بالعملاء الجدد بأسلوبهم ويقودهم إلى الطباعة. لا ردود «المدير» على الدردشة.",
+            "fr": "Coucou salue les nouveaux clients sur leur ton et les mène à imprimer. Plus de « gérant » au bavardage.",
+            "bn": "Coucou নতুন গ্রাহককে তাদের সুরে স্বাগত জানিয়ে ছাপার দিকে নেয়। আলাপে আর 'ম্যানেজার' উত্তর নয়।",
+            "pt-BR": "O Coucou cumprimenta cliente novo no tom dele e puxa para a impressão. Chega de 'gerente' para papo solto.",
+            "ru": "Coucou здоровается с новыми клиентами в их тоне и ведёт к печати. На болтовню больше нет ответа «менеджер».",
+            "id": "Coucou menyapa pelanggan baru sesuai gayanya dan mengarah ke cetak. Tak ada balasan 'manajer' lagi.",
+            "de": "Coucou begrüßt neue Kunden in deren Ton und lenkt zum Drucken. Keine 'Chef'-Antwort mehr auf Smalltalk.",
+            "tr": "Coucou yeni müşteriyi onun tonunda karşılar, baskıya yönlendirir. Sohbete artık 'yönetici' cevabı yok.",
+            "ko": "새 고객의 말투에 맞춰 인사하고 인쇄로 이끕니다. 잡담에는 더 이상 '매니저' 답이 가지 않습니다.",
+            "ja": "新規のお客様には相手の口調で挨拶し印刷へ誘導。雑談に「担当者へ」の返信はもう送りません。"
+          }
+        }
+      ]
+    },
+    {
       "version": "0.25.0",
       "items": [
         {

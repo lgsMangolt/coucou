@@ -1270,7 +1270,7 @@ fn order_step(c: &mut Ctl, key: &str, text: &str) {
     // above), so it is not a receipt, and the model asks what is wanted.
     if !(orders::worth_reading(conversation) || orders::has_picture(conversation)) {
         // A question with no file ("vocês fazem banner?"): read for an owner's answer, or noted.
-        let loose = !SECOND && !conversation.is_group && orders::file_of(conversation).is_none() && orders::is_question(text);
+        let loose = !SECOND && !conversation.is_group && orders::file_of(conversation).is_none() && (orders::is_question(text) || orders::is_greeting(text));
         let card = c.orders.iter().any(|(_, o)| o.chat == key && o.state == orders::State::Draft);
         if loose && !card && !c.question_queue.iter().any(|k| k == key) {
             c.question_queue.push(key.to_string());
@@ -1885,6 +1885,12 @@ async fn answer_alone(id: u64, quiet_minutes: u32) {
             crate::log::line("whatsapp: print order left on the card: the question has a price, a link or a contact");
             return;
         }
+        // "Vou passar para o gerente" is for a new request, not for a remark in the middle of an
+        // old order ("logo me libero e já passo aí"): that one stays on the card.
+        if order.kind == orders::Kind::Manager && !c.inbox.conversations.get(&order.chat).is_some_and(orders::fresh_request) {
+            crate::log::line("whatsapp: manager reply left on the card: nothing new was asked since you wrote");
+            return;
+        }
         let (chat, text) = (order.chat.clone(), order.reply());
         let is_question = order.kind == orders::Kind::Question;
         let past = c.order_auto.entry(chat.clone()).or_default();
@@ -2024,7 +2030,16 @@ async fn read_question(gen: u64, chat: String) {
             None => note(String::new()),
         },
         orders::Loose::Note(title) => note(title),
-        orders::Loose::Nothing => {}
+        // Small talk is answered only to someone the shop never wrote to (a new customer), with the
+        // same locks as every automatic message.
+        orders::Loose::Chat(text) if config.responder_sozinho => {
+            let new_customer = ctl().inbox.conversations.get(&chat).is_some_and(|conv| !conv.is_group && conv.messages.iter().all(|m| !m.from_me));
+            if new_customer {
+                crate::log::line("whatsapp: answering a new customer's greeting");
+                send_alone(gen, chat.clone(), text, config.silencio_minutos, "a greeting").await;
+            }
+        }
+        orders::Loose::Chat(_) | orders::Loose::Nothing => {}
     }
     changed();
 }
@@ -3690,11 +3705,15 @@ mod tests {
     }
 
     #[test]
-    fn a_question_with_no_file_is_queued_and_a_greeting_is_not() {
+    fn a_question_with_no_file_is_queued_and_a_greeting_is_read_by_the_shops_account_only() {
         let chat = "5511999990000@s.whatsapp.net";
         let mut c = fresh_ctl();
         ingest(&mut c, vec![msg("1", chat, "bom dia")]);
-        assert!(c.question_queue.is_empty() && c.order_queue.is_empty(), "a greeting never leaves the PC");
+        assert!(c.order_queue.is_empty());
+        assert_eq!(c.question_queue.is_empty(), SECOND, "the shop's account reads a greeting to answer it; the second never does");
+        c.question_queue.clear();
+        ingest(&mut c, vec![msg("0", chat, "ok")]);
+        assert!(c.question_queue.is_empty() && c.order_queue.is_empty(), "an ok never leaves the PC");
         ingest(&mut c, vec![msg("2", chat, "vocês fazem banner?")]);
         if SECOND {
             assert!(c.question_queue.is_empty(), "the second account is not the shop's");

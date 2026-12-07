@@ -278,7 +278,7 @@ mod tests {
 
     #[test]
     fn the_sheet_holds_the_piece_as_many_times_as_it_fits() {
-        let dir = std::env::temp_dir().join(format!("coucou-folha-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("coucou-folha-{}-{}", std::process::id(), module_path!().replace("::", "-")));
         std::fs::create_dir_all(&dir).unwrap();
         let (source, out) = (dir.join("cartao.pdf"), dir.join("folha.pdf"));
         pdf(&source, 90.0, 50.0);
