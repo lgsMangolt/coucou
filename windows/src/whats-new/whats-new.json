@@ -2,6 +2,46 @@
   "about": "What's new, shown once in the island after Coucou updates itself (src/whats-new/). Every Windows and Linux release adds its entry here, in the 14 languages: 1 to 4 items, a short title and one line each, an icon from scripts/test-whats-new.py. python3 scripts/test-whats-new.py checks it.",
   "releases": [
     {
+      "version": "0.24.1",
+      "items": [
+        {
+          "icon": "eye",
+          "title": {
+            "en": "Review fixes",
+            "zh-Hans": "复盘修正",
+            "hi": "समीक्षा सुधार",
+            "es": "Ajustes de revisión",
+            "ar": "إصلاحات المراجعة",
+            "fr": "Corrections de revue",
+            "bn": "পর্যালোচনার সংশোধন",
+            "pt-BR": "Ajustes da revisão",
+            "ru": "Правки по итогам",
+            "id": "Perbaikan tinjauan",
+            "de": "Korrekturen",
+            "tr": "İnceleme düzeltmeleri",
+            "ko": "점검 수정",
+            "ja": "見直しの修正"
+          },
+          "detail": {
+            "en": "After being closed, Coucou lists who is waiting. If you answered a customer, it stays quiet.",
+            "zh-Hans": "关闭后重新打开，Coucou 会列出等待回复的人。你已回复的客户，它不再插话。",
+            "hi": "बंद रहने के बाद Coucou बताता है कि कौन जवाब का इंतज़ार कर रहा है। आपने जवाब दिया तो वह चुप रहता है।",
+            "es": "Al abrir tras estar cerrado, Coucou lista quién espera. Si ya respondiste a un cliente, calla.",
+            "ar": "بعد الإغلاق يسرد Coucou من ينتظر الرد. وإن رددتَ على عميل فإنه يصمت.",
+            "fr": "Après une fermeture, Coucou liste qui attend. Si vous avez répondu à un client, il se tait.",
+            "bn": "বন্ধ থাকার পর Coucou জানায় কে উত্তরের অপেক্ষায়। আপনি উত্তর দিলে সে চুপ থাকে।",
+            "pt-BR": "Depois de ficar fechado, o Coucou lista quem esperou. Se você respondeu o cliente, ele fica quieto.",
+            "ru": "После закрытия Coucou перечисляет, кто ждёт. Если вы уже ответили клиенту, он молчит.",
+            "id": "Setelah tertutup, Coucou mendaftar siapa yang menunggu. Jika Anda sudah membalas, ia diam.",
+            "de": "Nach dem Schließen listet Coucou, wer wartet. Haben Sie dem Kunden geantwortet, schweigt es.",
+            "tr": "Kapalı kaldıktan sonra Coucou kimin beklediğini listeler. Siz yanıtladıysanız susar.",
+            "ko": "닫혀 있다 열리면 답을 기다리는 사람을 알려 줍니다. 직접 답했다면 조용히 있습니다.",
+            "ja": "閉じていた後は返信待ちの人を知らせます。あなたが返信済みなら静かにしています。"
+          }
+        }
+      ]
+    },
+    {
       "version": "0.24.0",
       "items": [
         {

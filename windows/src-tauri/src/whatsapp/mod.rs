@@ -299,6 +299,10 @@ struct Ctl {
     /// Since when the shop's WhatsApp has not been connected (ms), and whether the owner was told.
     down_since: Option<i64>,
     down_warned: bool,
+    /// When Coucou was last seen running before this start (ms, 0 when unknown).
+    previous_alive: i64,
+    /// When the owner was last told an order of this chat is for them (ms).
+    manager_told: HashMap<String, i64>,
     /// Customers whose "yes" just approved a quote: the pill says so.
     order_news: Vec<String>,
 }
@@ -365,6 +369,8 @@ static CTL: LazyLock<Mutex<Ctl>> = LazyLock::new(|| {
         order_settled: HashMap::new(),
         down_since: None,
         down_warned: false,
+        previous_alive: 0,
+        manager_told: HashMap::new(),
         order_news: Vec::new(),
     })
 });
@@ -565,6 +571,9 @@ pub fn start(app: &AppHandle, active_integrations: &[String]) {
             crate::memoria::ensure_vault();
             let _ = orders::load();
         });
+        // How long Coucou was closed, for the catch-up once the WhatsApp is connected.
+        ctl().previous_alive = read_alive();
+        mark_alive();
         // Reopened by the watchdog after a crash or a hang: the owner is told, once.
         spawn(tell_reopened());
     }
@@ -595,6 +604,9 @@ pub fn shutdown() {
         }
         c.provider = None;
         c.inbox.clear();
+    }
+    if !SECOND {
+        mark_alive();
     }
     process::stop_now();
 }
@@ -743,6 +755,73 @@ fn spawn_ticker(gen: u64) {
     });
 }
 
+/// Closed for at least this long, Coucou tells the owner who was left waiting (a restart or an
+/// update leaves nobody behind).
+const CATCH_UP_GAP_MS: i64 = 30 * 60_000;
+
+/// The mark of the last time Coucou was seen running: how long it was closed is read from it.
+fn alive_file() -> std::path::PathBuf {
+    crate::settings::local_dir().join("coucou-ativo.txt")
+}
+
+fn mark_alive() {
+    let _ = std::fs::write(alive_file(), gateway::now_ms().to_string());
+}
+
+fn read_alive() -> i64 {
+    std::fs::read_to_string(alive_file()).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(0)
+}
+
+/// "há 20 min", "há 5 h", "há 3 dias".
+fn ago(ms: i64) -> String {
+    let minutes = (ms / 60_000).max(1);
+    if minutes < 60 {
+        format!("há {minutes} min")
+    } else if minutes < 48 * 60 {
+        format!("há {} h", minutes / 60)
+    } else {
+        format!("há {} dias", minutes / (24 * 60))
+    }
+}
+
+/// What the owner is told when Coucou opens after being closed: who is still waiting for an answer.
+fn catch_up_text(closed_ms: i64, waiting: &[orders::Waiting], now: i64) -> String {
+    let shown: Vec<String> = waiting.iter().take(8).map(|w| format!("{} ({})", w.name, ago(now - w.date))).collect();
+    let more = if waiting.len() > 8 { format!(" e mais {}", waiting.len() - 8) } else { String::new() };
+    format!(
+        "📬 Coucou: ficou fechado {}. Estas conversas ficaram sem resposta: {}{more}. O Coucou não responde o que chegou com ele fechado: confira no WhatsApp.",
+        ago(closed_ms).trim_start_matches("há "),
+        shown.join(", ")
+    )
+}
+
+/// After a long time closed: the conversations that nobody answered meanwhile are listed to the owner,
+/// once. Nothing is answered and nothing enters the inbox ("only the new ones" stays as it is).
+async fn catch_up(provider: &Arc<Provider>, gen: u64) {
+    if SECOND {
+        return;
+    }
+    let (previous, me, ignored) = {
+        let c = ctl();
+        if c.generation != gen {
+            return;
+        }
+        (c.previous_alive, c.me.clone(), c.filters().ignored)
+    };
+    let now = gateway::now_ms();
+    if previous == 0 || now - previous < CATCH_UP_GAP_MS {
+        return;
+    }
+    let since = (previous - 5 * 60_000).max(now - 48 * 3_600_000);
+    let Ok(mut messages) = provider.recent_messages_of(since, me.as_deref(), 30).await else { return };
+    messages.retain(|m| !ignored.contains(&model::normalized(&m.chat)));
+    let waiting = orders::waiting(&messages);
+    crate::log::line(format!("whatsapp: closed for {} minutes, {} conversations waiting", (now - previous) / 60_000, waiting.len()));
+    if !waiting.is_empty() {
+        tell_owner(catch_up_text(now - previous, &waiting, now));
+    }
+}
+
 /// The shop's WhatsApp may be down this long before the owner is told.
 const DOWN_WARN_MS: i64 = 10 * 60_000;
 
@@ -829,6 +908,10 @@ fn on_tick() {
         return;
     }
     watch_link();
+    // Every 5 minutes (60 ticks of 5 s): still running, for the next start to know.
+    if !SECOND && ctl().tick % 60 == 0 {
+        mark_alive();
+    }
     let (refresh_now, poll_now) = {
         let mut c = ctl();
         c.tick += 1;
@@ -909,6 +992,7 @@ fn refresh() {
         }
         if backfill_now {
             backfill(&provider, gen).await;
+            catch_up(&provider, gen).await;
         }
         if ask_qr {
             let qr = provider.qr().await;
@@ -1347,9 +1431,10 @@ async fn tell_reopened() {
         let _ = std::fs::remove_file(&path);
         return;
     };
-    // The gateway takes a little to connect: up to two minutes.
-    for _ in 0..12 {
-        if ctl().provider.is_some() {
+    // The gateway takes a little to connect, and the WhatsApp to link: up to five minutes. A message
+    // sent before the link is up fails (NotLoggedIn) and the warning would be lost.
+    for _ in 0..30 {
+        if ctl().link == LinkState::Connected {
             tell_owner(text);
             let _ = std::fs::remove_file(&path);
             return;
@@ -1638,7 +1723,24 @@ async fn read_order(gen: u64, chat: String) {
         let for_you = ctl().orders.iter().find(|(n, _)| *n == id).map(|(_, o)| o.view(id)).filter(|v| v.kind == orders::Kind::Manager || (v.kind == orders::Kind::Quote && v.total.is_empty()));
         if let Some(view) = for_you {
             let why = if view.reason.is_empty() { String::new() } else { format!(": {}", view.reason) };
-            tell_owner(format!("📋 Coucou: pedido de {} para você{why}. Respondi que você faz o orçamento. Anotei em Para responder.", view.name));
+            // One warning per customer in a while, and none when you are already talking to them
+            // about it: the reasons change from one reading to the next, the order does not.
+            let tell = {
+                let mut c = ctl();
+                let now = gateway::now_ms();
+                let took = c.inbox.conversations.get(&chat).is_some_and(|conv| {
+                    let mine: Vec<String> = c.order_auto.get(&chat).map(|p| p.iter().map(|(_, t)| t.clone()).collect()).unwrap_or_default();
+                    orders::took_over(conv, &mine)
+                });
+                let recent = c.manager_told.get(&chat).is_some_and(|at| now - *at < MANAGER_REPEAT_MS);
+                if !took && !recent {
+                    c.manager_told.insert(chat.clone(), now);
+                }
+                !took && !recent
+            };
+            if tell {
+                tell_owner(format!("📋 Coucou: pedido de {} para você{why}. Respondi que você faz o orçamento. Anotei em Para responder.", view.name));
+            }
             // Written down in "Para responder", for the owner to answer once for the next ones.
             if !SECOND {
                 let said: Vec<String> = ctl()
@@ -1660,6 +1762,9 @@ async fn read_order(gen: u64, chat: String) {
     }
     changed();
 }
+
+/// The owner hears that an order of one customer is for them once in this long.
+const MANAGER_REPEAT_MS: i64 = 3 * 3_600_000;
 
 /// At most this many messages sent by Coucou to one customer in an hour.
 const AUTO_PER_HOUR: usize = 4;
@@ -1684,13 +1789,24 @@ async fn answer_alone(id: u64, quiet_minutes: u32) {
             return;
         }
         let (chat, text) = (order.chat.clone(), order.reply());
+        let is_question = order.kind == orders::Kind::Question;
         let past = c.order_auto.entry(chat.clone()).or_default();
         past.retain(|(at, _)| now - *at < AUTO_MEMORY_MS);
         let mine: Vec<String> = past.iter().map(|(_, t)| t.clone()).collect();
         let this_hour = past.iter().filter(|(at, _)| now - *at < 3_600_000).count();
-        let you = c.inbox.conversations.get(&chat).map_or(true, |conv| orders::you_answered(conv, now, i64::from(quiet_minutes) * 60_000, &mine));
+        let last_half_hour = past.iter().filter(|(at, _)| now - *at < 30 * 60_000).count();
+        let conversation = c.inbox.conversations.get(&chat);
+        let you = conversation.map_or(true, |conv| orders::you_answered(conv, now, i64::from(quiet_minutes) * 60_000, &mine));
+        let took = conversation.is_some_and(|conv| orders::took_over(conv, &mine));
+        let unanswered = is_question && last_half_hour > 0 && conversation.is_some_and(|conv| orders::only_files_since_coucou(conv, &mine));
         let quiet = if you {
             Some(format!("you wrote to the customer in the last {quiet_minutes} minutes"))
+        } else if took {
+            Some("you answered after the customer's last file: the order is yours".to_string())
+        } else if unanswered {
+            Some("the customer only sent more files since the question: not asked again".to_string())
+        } else if is_question && last_half_hour >= 2 {
+            Some("two questions already went to the customer in the last 30 minutes".to_string())
         } else if this_hour >= AUTO_PER_HOUR {
             Some(format!("{AUTO_PER_HOUR} messages sent to the customer this hour"))
         } else if mine.iter().any(|t| *t == text) {
@@ -3172,6 +3288,8 @@ mod tests {
             order_settled: HashMap::new(),
         down_since: None,
         down_warned: false,
+        previous_alive: 0,
+        manager_told: HashMap::new(),
             order_news: Vec::new(),
         }
     }
@@ -3588,6 +3706,20 @@ mod tests {
         for bad in [serde_json::json!({}), serde_json::json!({"motivo": "x", "desde": "", "reaberto": "y"}), serde_json::json!({"motivo": "x".repeat(80), "desde": "a", "reaberto": "b"})] {
             assert_eq!(reopened_text(&bad), None);
         }
+    }
+
+    #[test]
+    fn the_owner_is_told_who_was_left_waiting_while_coucou_was_closed() {
+        let now = 100 * 3_600_000;
+        assert_eq!((ago(5 * 60_000), ago(3 * 3_600_000), ago(72 * 3_600_000)), ("há 5 min".to_string(), "há 3 h".to_string(), "há 3 dias".to_string()));
+        let waiting = vec![
+            orders::Waiting { name: "Ana".into(), date: now - 5 * 3_600_000 },
+            orders::Waiting { name: "Bia".into(), date: now - 20 * 60_000 },
+        ];
+        let text = catch_up_text(26 * 3_600_000, &waiting, now);
+        assert!(text.contains("ficou fechado 26 h") && text.contains("Ana (há 5 h), Bia (há 20 min)"), "{text}");
+        let many: Vec<orders::Waiting> = (0..11).map(|i| orders::Waiting { name: format!("C{i}"), date: now }).collect();
+        assert!(catch_up_text(3_600_000, &many, now).contains("e mais 3"));
     }
 
     #[test]

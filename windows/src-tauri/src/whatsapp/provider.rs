@@ -316,12 +316,18 @@ impl Provider {
 
     /// Messages of every chat since `since_ms` (the polling fallback), oldest first.
     pub async fn recent_messages(&self, since_ms: i64, me: Option<&str>) -> Result<Vec<Message>, WaError> {
+        self.recent_messages_of(since_ms, me, 8).await
+    }
+
+    /// The same, looking at the `chats` most recent chats (the catch-up after Coucou was closed).
+    pub async fn recent_messages_of(&self, since_ms: i64, me: Option<&str>, chats: usize) -> Result<Vec<Message>, WaError> {
         let mut out = match self {
             Provider::Gowa { http, device } => {
-                let chats = gowa::chats(&Self::gowa_scoped(http, device, Method::GET, "/chats", &[("limit", "20".into())], None).await?);
+                let limit = chats.max(20);
+                let found = gowa::chats(&Self::gowa_scoped(http, device, Method::GET, "/chats", &[("limit", limit.to_string())], None).await?);
                 let mut out = Vec::new();
                 // Only the chats that moved since then (newest first from the gateway).
-                for (jid, name, _) in chats.into_iter().take(8).filter(|c| c.2 > since_ms) {
+                for (jid, name, _) in found.into_iter().take(chats).filter(|c| c.2 > since_ms) {
                     let path = format!("/chat/{}/messages", path_component(&jid));
                     let data = Self::gowa_scoped(http, device, Method::GET, &path, &[("limit", "10".into()), ("start_time", gateway::iso_utc(since_ms))], None).await?;
                     out.extend(gowa::messages(&data, me).into_iter().map(|mut m| {

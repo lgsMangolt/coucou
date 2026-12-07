@@ -1294,6 +1294,72 @@ pub fn you_answered(conversation: &Conversation, now_ms: i64, quiet_ms: i64, cou
     conversation.messages.iter().any(|m| m.from_me && now_ms - m.date < quiet_ms && !coucou.iter().any(|t| t.trim() == m.text.trim()))
 }
 
+/// You wrote to the customer after their last file or picture (words that are not Coucou's own):
+/// the order is in your hands, and Coucou does not speak in it again.
+pub fn took_over(conversation: &Conversation, coucou: &[String]) -> bool {
+    let messages = &conversation.messages;
+    let Some(last_file) = messages.iter().rposition(|m| !m.from_me && matches!(m.media, Media::Document { .. } | Media::Image)) else {
+        return false;
+    };
+    messages[last_file + 1..]
+        .iter()
+        .any(|m| m.from_me && !m.text.trim().is_empty() && !coucou.iter().any(|t| t.trim() == m.text.trim()))
+}
+
+/// Since Coucou's last words the customer sent only files or pictures, no text: they have not
+/// answered the question yet, so asking it again would only nag.
+pub fn only_files_since_coucou(conversation: &Conversation, coucou: &[String]) -> bool {
+    let messages = &conversation.messages;
+    let Some(last) = messages.iter().rposition(|m| m.from_me && coucou.iter().any(|t| t.trim() == m.text.trim())) else {
+        return false;
+    };
+    let after: Vec<&Message> = messages[last + 1..].iter().filter(|m| !m.from_me).collect();
+    !after.is_empty() && after.iter().all(|m| m.text.trim().is_empty() && !matches!(m.media, Media::None))
+}
+
+/// A customer left waiting while Coucou was closed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Waiting {
+    pub name: String,
+    /// When their last message came (ms).
+    pub date: i64,
+}
+
+/// The private chats whose last word is the customer's, with a file, a voice note or a question in
+/// it: nobody answered them. Oldest first. Stickers, calls and a plain "ok" are not waiting.
+pub fn waiting(messages: &[Message]) -> Vec<Waiting> {
+    let mut chats: Vec<String> = Vec::new();
+    for m in messages {
+        let chat = super::model::normalized(&m.chat);
+        if !chats.contains(&chat) {
+            chats.push(chat);
+        }
+    }
+    let mut out = Vec::new();
+    for chat in chats {
+        if super::model::is_group(&chat) {
+            continue;
+        }
+        let mut of: Vec<&Message> = messages.iter().filter(|m| super::model::normalized(&m.chat) == chat).collect();
+        of.sort_by_key(|m| m.date);
+        let Some(last) = of.last() else { continue };
+        if last.from_me {
+            continue;
+        }
+        let streak: Vec<&&Message> = of.iter().rev().take_while(|m| !m.from_me).collect();
+        let asks = streak.iter().any(|m| {
+            matches!(m.media, Media::Document { .. } | Media::Image | Media::Voice { .. } | Media::Audio { .. }) || is_question(&m.text)
+        });
+        if !asks {
+            continue;
+        }
+        let name = of.iter().rev().find_map(|m| m.chat_name.clone().filter(|n| !n.trim().is_empty()).or_else(|| (!m.from_me && !m.sender_name.trim().is_empty()).then(|| m.sender_name.clone())));
+        out.push(Waiting { name: name.unwrap_or_else(|| "sem nome".into()), date: last.date });
+    }
+    out.sort_by_key(|w| w.date);
+    out
+}
+
 // ── The receipt ───────────────────────────────────────────────────────────────
 
 const RECEIPT_SYSTEM: &str = "You check one file a customer of a print shop sent on WhatsApp after a quote: is it the \
@@ -1594,6 +1660,64 @@ mod tests {
         let mut m = said(id, "");
         m.media = Media::Document { name: Some(name.into()) };
         m
+    }
+
+    fn from_me(id: &str, text: &str) -> Message {
+        let mut m = said(id, text);
+        m.from_me = true;
+        m
+    }
+
+    #[test]
+    fn once_you_answered_after_the_customers_file_the_order_is_yours() {
+        let words = vec!["opa! recebi o arquivo. é pra imprimir?".to_string()];
+        // The customer's file, Coucou's question, the customer's answer: still Coucou's.
+        let flow = conversation(vec![sent("1", "a.pdf"), from_me("2", &words[0]), said("3", "colorido")]);
+        assert!(!took_over(&flow, &words));
+        // You wrote in your own words after the file: yours.
+        let mine = conversation(vec![sent("1", "a.pdf"), from_me("2", "claro, pode vir de tarde"), said("3", "okk")]);
+        assert!(took_over(&mine, &words));
+        // A new file after your answer is a new order.
+        let again = conversation(vec![sent("1", "a.pdf"), from_me("2", "claro"), sent("3", "b.pdf")]);
+        assert!(!took_over(&again, &words));
+        // No file at all: a question is not an order taken over.
+        assert!(!took_over(&conversation(vec![said("1", "vocês fazem banner?"), from_me("2", "fazemos")]), &words));
+    }
+
+    #[test]
+    fn a_question_is_not_asked_again_while_the_customer_only_sends_files() {
+        let words = vec!["opa! recebi a foto. é pra imprimir?".to_string()];
+        let mut photo = said("3", "");
+        photo.media = Media::Image;
+        let silent = conversation(vec![from_me("1", &words[0]), photo.clone()]);
+        assert!(only_files_since_coucou(&silent, &words));
+        // Any text since the question is an answer, or at least a word.
+        assert!(!only_files_since_coucou(&conversation(vec![from_me("1", &words[0]), photo, said("4", "colorido")]), &words));
+        // Nothing sent yet, or nothing came after it.
+        assert!(!only_files_since_coucou(&conversation(vec![sent("1", "a.pdf")]), &words));
+        assert!(!only_files_since_coucou(&conversation(vec![from_me("1", &words[0])]), &words));
+    }
+
+    #[test]
+    fn who_was_left_waiting_is_the_private_chats_whose_last_word_asks_for_something() {
+        let at = |chat: &str, text: &str, media: Media, from_me: bool, date: i64, name: &str| {
+            let mut m = Message::new(&format!("{chat}{date}"), chat, chat, text, date);
+            m.media = media;
+            m.from_me = from_me;
+            m.chat_name = Some(name.to_string());
+            m
+        };
+        let messages = vec![
+            at("1@s.whatsapp.net", "", Media::Document { name: Some("a.pdf".into()) }, false, 100, "Ana"),
+            at("2@s.whatsapp.net", "vocês fazem banner?", Media::None, false, 200, "Bia"),
+            at("3@s.whatsapp.net", "", Media::Image, false, 50, "Caio"),
+            at("3@s.whatsapp.net", "opa, qual o tamanho?", Media::None, true, 60, "Caio"),
+            at("4@s.whatsapp.net", "obrigado", Media::None, false, 300, "Davi"),
+            at("5@s.whatsapp.net", "", Media::Sticker, false, 310, "Eva"),
+            at("6@g.us", "", Media::Document { name: Some("g.pdf".into()) }, false, 320, "Grupo"),
+        ];
+        let names: Vec<String> = waiting(&messages).into_iter().map(|w| w.name).collect();
+        assert_eq!(names, ["Ana", "Bia"], "answered, thanks, stickers and groups are not waiting; the oldest comes first");
     }
 
     fn order(asked: &Asked, config: &Config) -> Order {
