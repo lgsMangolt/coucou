@@ -2,6 +2,46 @@
   "about": "What's new, shown once in the island after Coucou updates itself (src/whats-new/). Every Windows and Linux release adds its entry here, in the 14 languages: 1 to 4 items, a short title and one line each, an icon from scripts/test-whats-new.py. python3 scripts/test-whats-new.py checks it.",
   "releases": [
     {
+      "version": "0.24.0",
+      "items": [
+        {
+          "icon": "bell",
+          "title": {
+            "en": "Down alert",
+            "zh-Hans": "掉线提醒",
+            "hi": "बंद होने की सूचना",
+            "es": "Aviso de caída",
+            "ar": "تنبيه الانقطاع",
+            "fr": "Alerte de panne",
+            "bn": "বন্ধ হওয়ার সতর্কতা",
+            "pt-BR": "Aviso de queda",
+            "ru": "Сигнал о сбое",
+            "id": "Peringatan putus",
+            "de": "Ausfallwarnung",
+            "tr": "Kesinti uyarısı",
+            "ko": "끊김 알림",
+            "ja": "停止のお知らせ"
+          },
+          "detail": {
+            "en": "If the shop's WhatsApp is down for 10 minutes, you get a message on your own number.",
+            "zh-Hans": "店铺的 WhatsApp 掉线超过 10 分钟，会向你自己的号码发消息提醒。",
+            "hi": "दुकान का WhatsApp 10 मिनट बंद रहे तो आपके अपने नंबर पर संदेश आता है।",
+            "es": "Si el WhatsApp de la tienda cae 10 minutos, recibes un mensaje en tu número.",
+            "ar": "إذا انقطع واتساب المتجر 10 دقائق تصلك رسالة على رقمك.",
+            "fr": "Si le WhatsApp du magasin est coupé 10 minutes, vous recevez un message sur votre numéro.",
+            "bn": "দোকানের WhatsApp ১০ মিনিট বন্ধ থাকলে আপনার নিজের নম্বরে বার্তা আসে।",
+            "pt-BR": "Se o WhatsApp da loja ficar 10 minutos fora do ar, você recebe um aviso no seu número.",
+            "ru": "Если WhatsApp магазина не работает 10 минут, вам придёт сообщение на ваш номер.",
+            "id": "Jika WhatsApp toko mati 10 menit, Anda mendapat pesan di nomor Anda sendiri.",
+            "de": "Ist das WhatsApp des Shops 10 Minuten aus, bekommen Sie eine Nachricht auf Ihre Nummer.",
+            "tr": "Mağazanın WhatsApp'ı 10 dakika kapalı kalırsa kendi numaranıza mesaj gelir.",
+            "ko": "매장 WhatsApp가 10분간 끊기면 본인 번호로 메시지가 옵니다.",
+            "ja": "お店のWhatsAppが10分止まると、ご自身の番号にお知らせが届きます。"
+          }
+        }
+      ]
+    },
+    {
       "version": "0.23.4",
       "items": [
         {

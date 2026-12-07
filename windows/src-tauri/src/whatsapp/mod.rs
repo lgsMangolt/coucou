@@ -296,6 +296,9 @@ struct Ctl {
     order_next: u64,
     /// Chat → the file of the order that was discarded or finished: it is not read again.
     order_settled: HashMap<String, String>,
+    /// Since when the shop's WhatsApp has not been connected (ms), and whether the owner was told.
+    down_since: Option<i64>,
+    down_warned: bool,
     /// Customers whose "yes" just approved a quote: the pill says so.
     order_news: Vec<String>,
 }
@@ -360,6 +363,8 @@ static CTL: LazyLock<Mutex<Ctl>> = LazyLock::new(|| {
         orders: Vec::new(),
         order_next: 0,
         order_settled: HashMap::new(),
+        down_since: None,
+        down_warned: false,
         order_news: Vec::new(),
     })
 });
@@ -729,6 +734,8 @@ fn spawn_ticker(gen: u64) {
                     c.webhook = WebhookState::Listening;
                 }
                 c.last_webhook = None;
+                // The PC slept: the time asleep is not time the WhatsApp was down.
+                c.down_since = None;
             }
             last = Instant::now();
             on_tick();
@@ -736,11 +743,92 @@ fn spawn_ticker(gen: u64) {
     });
 }
 
+/// The shop's WhatsApp may be down this long before the owner is told.
+const DOWN_WARN_MS: i64 = 10 * 60_000;
+
+#[derive(Debug, PartialEq, Eq)]
+enum DownStep {
+    Nothing,
+    /// Not connected for this many minutes: tell the owner, once.
+    Warn(i64),
+    /// Connected again after this many minutes, and the owner had been told.
+    Back(i64),
+}
+
+/// What to do about the shop's WhatsApp being down, given since when it has been (the caller keeps
+/// `since` and `warned`). Off or a wrong address is the owner's own choice, not a fall.
+fn down_step(link: &LinkState, since: &mut Option<i64>, warned: &mut bool, now: i64) -> DownStep {
+    match link {
+        LinkState::Off | LinkState::BadUrl => {
+            *since = None;
+            *warned = false;
+            DownStep::Nothing
+        }
+        LinkState::Connected => {
+            let was = since.take();
+            if std::mem::take(warned) {
+                DownStep::Back(was.map_or(0, |s| (now - s) / 60_000))
+            } else {
+                DownStep::Nothing
+            }
+        }
+        _ => {
+            let from = *since.get_or_insert(now);
+            if !*warned && now - from >= DOWN_WARN_MS {
+                *warned = true;
+                DownStep::Warn((now - from) / 60_000)
+            } else {
+                DownStep::Nothing
+            }
+        }
+    }
+}
+
+/// Why the shop's WhatsApp is not working, in the owner's words, and what to do.
+fn down_text(link: &LinkState, minutes: i64) -> String {
+    let why = match link {
+        LinkState::NeedsQr => "o WhatsApp da loja pediu para conectar de novo. Abra o Coucou, Configurações, WhatsApp, e leia o QR code com o celular da loja.",
+        LinkState::Unreachable => "o programa que liga o Coucou ao WhatsApp parou de responder. Se não voltar sozinho, feche e abra o Coucou.",
+        LinkState::Unauthorized => "o Coucou não tem mais permissão no WhatsApp da loja. Confira o acesso em Configurações, WhatsApp.",
+        _ => "o WhatsApp da loja não conectou. Abra o Coucou e veja Configurações, WhatsApp.",
+    };
+    format!("⚠️ Coucou: faz {minutes} minutos que ele não recebe nem responde mensagens da loja: {why}")
+}
+
+/// The shop's WhatsApp down for good, or back: the owner is told. A fall cannot be told from the
+/// shop's own account, so the warning leaves from the personal one (when it is connected) and the
+/// island says it too; the return goes from the shop's account.
+fn watch_link() {
+    if SECOND {
+        return;
+    }
+    let (step, link) = {
+        let mut guard = ctl();
+        let c = &mut *guard;
+        let link = c.link.clone();
+        (down_step(&link, &mut c.down_since, &mut c.down_warned, gateway::now_ms()), link)
+    };
+    match step {
+        DownStep::Nothing => {}
+        DownStep::Warn(minutes) => {
+            crate::log::line(format!("whatsapp: the shop's WhatsApp has been down for {minutes} minutes"));
+            let text = down_text(&link, minutes);
+            pill(PillEvent::Message { name: format!("WhatsApp da loja fora do ar há {minutes} min") });
+            crate::whatsapp2::tell_owner_from_second(text);
+        }
+        DownStep::Back(minutes) => {
+            crate::log::line(format!("whatsapp: the shop's WhatsApp is back after {minutes} minutes"));
+            tell_owner(format!("✅ Coucou: o WhatsApp da loja voltou depois de {minutes} minutos. Confira as conversas desse intervalo: o que chegou antes pode não ter sido respondido."));
+        }
+    }
+}
+
 fn on_tick() {
     // Paused from the tray: nothing reaches the network.
     if crate::integrations::PAUSED.load(Ordering::Relaxed) {
         return;
     }
+    watch_link();
     let (refresh_now, poll_now) = {
         let mut c = ctl();
         c.tick += 1;
@@ -1282,6 +1370,19 @@ pub fn tell_owner(text: String) {
     if SECOND {
         return;
     }
+    warn_owner(text);
+}
+
+/// The same warning, but from the personal account: for the day the shop's own account is the one
+/// that is down. Only the personal account's copy does anything.
+pub fn tell_owner_from_second(text: String) {
+    if !SECOND {
+        return;
+    }
+    warn_owner(text);
+}
+
+fn warn_owner(text: String) {
     spawn(async move {
         let number = tauri::async_runtime::spawn_blocking(|| orders::load().avisar_numero).await.unwrap_or_default();
         let Some(owner) = orders::owner_chat(&number) else { return };
@@ -3069,6 +3170,8 @@ mod tests {
             orders: Vec::new(),
             order_next: 0,
             order_settled: HashMap::new(),
+        down_since: None,
+        down_warned: false,
             order_news: Vec::new(),
         }
     }
@@ -3485,6 +3588,34 @@ mod tests {
         for bad in [serde_json::json!({}), serde_json::json!({"motivo": "x", "desde": "", "reaberto": "y"}), serde_json::json!({"motivo": "x".repeat(80), "desde": "a", "reaberto": "b"})] {
             assert_eq!(reopened_text(&bad), None);
         }
+    }
+
+    #[test]
+    fn the_owner_is_told_once_when_the_shops_whatsapp_stays_down_and_once_when_it_is_back() {
+        let min = 60_000;
+        let (mut since, mut warned) = (None, false);
+        // Connected: nothing to watch.
+        assert_eq!(down_step(&LinkState::Connected, &mut since, &mut warned, 0), DownStep::Nothing);
+        // A fall counts from the first time it is seen, and a short one says nothing.
+        assert_eq!(down_step(&LinkState::Unreachable, &mut since, &mut warned, 100 * min), DownStep::Nothing);
+        assert_eq!(since, Some(100 * min));
+        assert_eq!(down_step(&LinkState::Connecting, &mut since, &mut warned, 105 * min), DownStep::Nothing);
+        // Back before the limit: nothing was said, so nothing is said now.
+        assert_eq!(down_step(&LinkState::Connected, &mut since, &mut warned, 106 * min), DownStep::Nothing);
+        assert_eq!(since, None);
+        // Down for the limit: told once, however long it goes on.
+        down_step(&LinkState::NeedsQr, &mut since, &mut warned, 200 * min);
+        assert_eq!(down_step(&LinkState::NeedsQr, &mut since, &mut warned, 210 * min), DownStep::Warn(10));
+        assert_eq!(down_step(&LinkState::NeedsQr, &mut since, &mut warned, 300 * min), DownStep::Nothing);
+        // Back: told once, with how long it was.
+        assert_eq!(down_step(&LinkState::Connected, &mut since, &mut warned, 320 * min), DownStep::Back(120));
+        assert_eq!(down_step(&LinkState::Connected, &mut since, &mut warned, 321 * min), DownStep::Nothing);
+        // Turned off or a wrong address: the owner's choice, never a warning.
+        down_step(&LinkState::Unreachable, &mut since, &mut warned, 400 * min);
+        assert_eq!(down_step(&LinkState::Off, &mut since, &mut warned, 500 * min), DownStep::Nothing);
+        assert_eq!((since, warned), (None, false));
+        assert!(down_text(&LinkState::NeedsQr, 12).contains("QR"));
+        assert!(down_text(&LinkState::Unreachable, 12).contains("12 minutos"));
     }
 
     #[test]
