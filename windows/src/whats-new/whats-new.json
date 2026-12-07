@@ -2,6 +2,46 @@
   "about": "What's new, shown once in the island after Coucou updates itself (src/whats-new/). Every Windows and Linux release adds its entry here, in the 14 languages: 1 to 4 items, a short title and one line each, an icon from scripts/test-whats-new.py. python3 scripts/test-whats-new.py checks it.",
   "releases": [
     {
+      "version": "0.23.4",
+      "items": [
+        {
+          "icon": "shield",
+          "title": {
+            "en": "Shop account only",
+            "zh-Hans": "仅限店铺账号",
+            "hi": "सिर्फ़ दुकान का खाता",
+            "es": "Solo la cuenta de la tienda",
+            "ar": "حساب المتجر فقط",
+            "fr": "Compte du magasin seulement",
+            "bn": "শুধু দোকানের অ্যাকাউন্ট",
+            "pt-BR": "Só a conta da loja",
+            "ru": "Только аккаунт магазина",
+            "id": "Hanya akun toko",
+            "de": "Nur das Shop-Konto",
+            "tr": "Yalnızca mağaza hesabı",
+            "ko": "매장 계정만",
+            "ja": "お店のアカウントだけ"
+          },
+          "detail": {
+            "en": "Only the shop's WhatsApp answers by itself. Your personal account never replies alone.",
+            "zh-Hans": "只有店铺的 WhatsApp 会自动回复，你的个人账号不会自己回复。",
+            "hi": "सिर्फ़ दुकान का WhatsApp अपने आप जवाब देता है। आपका निजी खाता कभी अकेले जवाब नहीं देता।",
+            "es": "Solo el WhatsApp de la tienda responde solo. Tu cuenta personal nunca responde sola.",
+            "ar": "واتساب المتجر وحده يردّ تلقائيًا. حسابك الشخصي لا يردّ أبدًا من تلقاء نفسه.",
+            "fr": "Seul le WhatsApp du magasin répond tout seul. Votre compte personnel ne répond jamais seul.",
+            "bn": "শুধু দোকানের WhatsApp নিজে উত্তর দেয়। আপনার ব্যক্তিগত অ্যাকাউন্ট কখনো নিজে উত্তর দেয় না।",
+            "pt-BR": "Só o WhatsApp da loja responde sozinho. A sua conta pessoal nunca responde sozinha.",
+            "ru": "Сам отвечает только WhatsApp магазина. Ваш личный аккаунт никогда не отвечает сам.",
+            "id": "Hanya WhatsApp toko yang membalas sendiri. Akun pribadi Anda tidak pernah membalas sendiri.",
+            "de": "Nur das WhatsApp des Shops antwortet allein. Ihr privates Konto antwortet nie von selbst.",
+            "tr": "Yalnızca mağazanın WhatsApp'ı kendi kendine yanıtlar. Kişisel hesabınız asla kendiliğinden yanıtlamaz.",
+            "ko": "매장 WhatsApp만 스스로 답합니다. 개인 계정은 절대 혼자 답하지 않습니다.",
+            "ja": "自動で返信するのはお店のWhatsAppだけ。個人アカウントは自分から返信しません。"
+          }
+        }
+      ]
+    },
+    {
       "version": "0.23.3",
       "items": [
         {

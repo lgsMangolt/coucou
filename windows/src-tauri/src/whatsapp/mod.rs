@@ -1569,6 +1569,10 @@ const AUTO_MEMORY_MS: i64 = 12 * 3_600_000;
 /// or the manager's message. Not when you wrote to this customer in the last minutes, when the same
 /// words already went to them, or after a few messages this hour. The card stays for you.
 async fn answer_alone(id: u64, quiet_minutes: u32) {
+    // Only the shop's account answers by itself; the personal one never does.
+    if SECOND {
+        return;
+    }
     let now = gateway::now_ms();
     let (chat, text) = {
         let mut guard = ctl();
@@ -1713,6 +1717,9 @@ async fn read_question(gen: u64, chat: String) {
 /// Sends `text` to a customer by itself, with the locks of answer_alone: quiet when you wrote to the
 /// customer lately, a few messages an hour, and never the same words twice in 12 hours.
 async fn send_alone(gen: u64, chat: String, text: String, quiet_minutes: u32, what: &str) {
+    if SECOND {
+        return;
+    }
     let now = gateway::now_ms();
     {
         let mut guard = ctl();
