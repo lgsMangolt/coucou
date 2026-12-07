@@ -717,6 +717,11 @@ pub struct Asked {
     pub intro: String,
     /// The names of the files to print, as the model read them.
     pub files: Vec<String>,
+    /// The finished piece in tenths of a millimetre, when several go on each A4 (the sheet is laid
+    /// out from it); None.
+    pub piece: Option<(u32, u32)>,
+    /// How many pieces the customer wants; 0 when not laid out.
+    pub pieces: u32,
 }
 
 // ── Sizes ─────────────────────────────────────────────────────────────────────
@@ -831,6 +836,8 @@ pub fn fit(mut asked: Asked, size_text: &str, pieces: u32, config: &Config) -> R
         let sheets = pieces.div_ceil(small);
         cut(&mut asked, sheets)?;
         asked.detail = format!("{pieces} peças {}, {small} por folha", size.name);
+        asked.piece = Some(((size.w * 10.0).round() as u32, (size.h * 10.0).round() as u32));
+        asked.pieces = pieces;
         return Ok(asked);
     }
     asked.item = on_a3(&asked.item).ok_or("este papel não tem A3")?.to_string();
@@ -1009,6 +1016,38 @@ pub fn job(asked: &Asked, conversation: &Conversation, pages: &HashMap<String, u
     })
 }
 
+/// The customer's one PDF that several pieces are laid out from: its message and name.
+pub fn sheet_source(asked: &Asked, conversation: &Conversation) -> Option<(String, String)> {
+    if asked.files.len() != 1 || asked.piece.is_none() || asked.pieces == 0 || asked.joined > 0 {
+        return None;
+    }
+    let wanted = plain(&asked.files[0]);
+    let message = recent(conversation)
+        .iter()
+        .rev()
+        .find(|m| !m.from_me && matches!(&m.media, Media::Document { name: Some(n) } if plain(n) == wanted && plain(n).ends_with(".pdf")))?;
+    Some((message.id.clone(), file_name(&message.media).unwrap_or_default().to_string()))
+}
+
+/// The job of an order laid out on A4 sheets: the sheet's PDF, one page, one copy per sheet.
+pub fn sheet_job(asked: &Asked, file: (String, String), config: &Config) -> Option<Job> {
+    let item = config.item(&asked.item)?;
+    if asked.quantity == 0 || item.id == "pb_fv" {
+        return None;
+    }
+    Some(Job {
+        file,
+        pages: 1,
+        copies: asked.quantity,
+        sheets: asked.quantity,
+        mono: item.id == "pb",
+        duplex: false,
+        paper: "A4",
+        kind: item.impressora.clone(),
+        couche: item.id.starts_with("couche"),
+    })
+}
+
 /// Printed by itself once paid: plain paper, up to the table's limit.
 pub fn prints_alone(job: &Job, config: &Config) -> bool {
     config.imprimir_sozinho_ate > 0 && !job.couche && job.sheets <= config.imprimir_sozinho_ate
@@ -1149,6 +1188,20 @@ pub struct Order {
     pub printed: bool,
     /// The table's line ("impressão P&B, sulfite 75g"), for the customer's memory; "".
     pub item: String,
+    /// The A4 sheet laid out from the customer's file (several pieces to a sheet), when there is one.
+    pub sheet: Option<Sheet>,
+}
+
+/// An A4 laid out with the customer's piece repeated, made from the file they sent.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Sheet {
+    /// The laid-out PDF, in the customer's folder of Pedidos (whole path).
+    pub pdf: String,
+    pub per_sheet: u32,
+    /// The margin is smaller than the printer can print: the owner looks before the customer does.
+    pub tight: bool,
+    /// The proof was sent to the customer.
+    pub proof_sent: bool,
 }
 
 /// What the island shows of an order.
@@ -1227,6 +1280,9 @@ impl Order {
         out.push(format!("Total: {}", ledger::reais(total)));
         if !payment.trim().is_empty() {
             out.push(payment.trim().to_string());
+        }
+        if self.sheet.as_ref().is_some_and(|s| !s.tight) {
+            out.push("Já te mando a prova da folha pra você conferir 👀".into());
         }
         out.push("Posso imprimir?".into());
         Some(out.join("\n"))
@@ -1739,7 +1795,39 @@ mod tests {
             paid: false,
             printed: false,
             item: String::new(),
+            sheet: None,
         }
+    }
+
+    #[test]
+    fn small_pieces_become_a_laid_out_sheet_job() {
+        let config = Config::default();
+        let talk = conversation(vec![said("1", "quero 90 cartões"), sent("2", "Cartao.PDF")]);
+        let fitted = fit(Asked { item: "color".into(), quantity: 90, files: vec!["cartao.pdf".into()], ..Asked::default() }, "9x5", 90, &config).unwrap();
+        assert_eq!((fitted.piece, fitted.pieces), (Some((900, 500)), 90));
+        assert_eq!(fitted.quantity, 8, "12 to a sheet: 8 sheets");
+        let source = sheet_source(&fitted, &talk).unwrap();
+        assert_eq!(source.0, "2");
+        let j = sheet_job(&fitted, source, &config).unwrap();
+        assert_eq!((j.pages, j.copies, j.sheets, j.paper, j.mono, j.duplex), (1, 8, 8, "A4", false, false));
+        let mut two = fitted.clone();
+        two.files.push("outro.pdf".into());
+        assert_eq!(sheet_source(&two, &talk), None, "two files are not laid out");
+        let whole = fit(Asked { item: "color".into(), quantity: 3, ..Asked::default() }, "A4", 3, &config).unwrap();
+        assert_eq!(whole.piece, None, "an A4 is printed as it is");
+    }
+
+    #[test]
+    fn the_quote_promises_a_proof_only_for_a_sheet_that_fits() {
+        let config = Config::default();
+        let asked = Asked { item: "color".into(), quantity: 2, ..Asked::default() };
+        let mut o = order(&asked, &config);
+        let plain_quote = o.quote("").unwrap();
+        assert!(!plain_quote.contains("prova"));
+        o.sheet = Some(Sheet { pdf: "x.pdf".into(), per_sheet: 12, tight: false, proof_sent: false });
+        assert!(o.quote("").unwrap().contains("prova da folha"));
+        o.sheet = Some(Sheet { pdf: "x.pdf".into(), per_sheet: 4, tight: true, proof_sent: false });
+        assert!(!o.quote("").unwrap().contains("prova"), "a tight sheet is for the owner to look at first");
     }
 
     #[test]
@@ -2084,7 +2172,7 @@ mod tests {
         // From the model's answer.
         assert_eq!(
             parse_reply(r#"{"item":"color","quantidade":1,"tamanho":"A6","pecas":8}"#, &config),
-            Reading::Order(Asked { item: "color".into(), quantity: 2, finishes: vec!["corte".into()], detail: "8 peças A6, 4 por folha".into(), ..Asked::default() })
+            Reading::Order(Asked { item: "color".into(), quantity: 2, finishes: vec!["corte".into()], detail: "8 peças A6, 4 por folha".into(), piece: Some((1050, 1480)), pieces: 8, ..Asked::default() })
         );
         assert!(matches!(parse_reply(r#"{"item":"color","tamanho":"A5","pecas":44}"#, &config), Reading::Manager(_)));
     }

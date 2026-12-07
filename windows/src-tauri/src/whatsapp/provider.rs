@@ -86,13 +86,19 @@ impl Http {
     }
 
     pub async fn call(&self, method: Method, path: &str, query: &[(&str, String)], body: Option<Value>, timeout: Duration) -> Result<(Vec<u8>, u16), WaError> {
+        let body = body.map(|b| ("application/json".to_string(), b.to_string().into_bytes()));
+        self.call_raw(method, path, query, body, timeout).await
+    }
+
+    /// The same, with a body of any type (a file upload).
+    pub async fn call_raw(&self, method: Method, path: &str, query: &[(&str, String)], body: Option<(String, Vec<u8>)>, timeout: Duration) -> Result<(Vec<u8>, u16), WaError> {
         let url = endpoint(&self.base, path, query).ok_or(WaError::Unreachable)?;
         let mut req = self.client.request(method, url.clone()).timeout(timeout).header("Accept", "application/json");
         for (k, v) in &self.headers {
             req = req.header(*k, v);
         }
-        if let Some(body) = body {
-            req = req.header("Content-Type", "application/json").body(body.to_string());
+        if let Some((content_type, body)) = body {
+            req = req.header("Content-Type", content_type).body(body);
         }
         let response = req.send().await.map_err(|_| WaError::Unreachable)?;
         // Second lock: an answer from anywhere but the gateway is not one.
@@ -375,6 +381,28 @@ impl Provider {
                 let data = Self::openwa_scoped(http, session, Method::POST, "/messages/send-text", &[], Some(json!({"chatId": openwa::chat_id(chat), "text": text}))).await?;
                 Ok(serde_json::from_slice::<Value>(&data).ok().and_then(|v| v.get("messageId").and_then(Value::as_str).map(str::to_string)))
             }
+        }
+    }
+
+    /// Sends a file to an existing chat, with a caption (GOWA only). `bytes` is the whole file.
+    pub async fn send_file(&self, chat: &str, name: &str, bytes: Vec<u8>, caption: &str) -> Result<(), WaError> {
+        match self {
+            Provider::Gowa { http, device } => {
+                let boundary = format!("coucou{:x}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(1));
+                let name: String = name.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_')).collect();
+                let mut body: Vec<u8> = Vec::with_capacity(bytes.len() + 512);
+                let crlf = "\r\n";
+                for (field, value) in [("phone", chat), ("caption", caption)] {
+                    body.extend_from_slice(format!("--{boundary}{crlf}Content-Disposition: form-data; name=\"{field}\"{crlf}{crlf}{value}{crlf}").as_bytes());
+                }
+                body.extend_from_slice(format!("--{boundary}{crlf}Content-Disposition: form-data; name=\"file\"; filename=\"{name}\"{crlf}Content-Type: application/pdf{crlf}{crlf}").as_bytes());
+                body.extend_from_slice(&bytes);
+                body.extend_from_slice(format!("{crlf}--{boundary}--{crlf}").as_bytes());
+                let id = Self::gowa_id(http, device).await?;
+                let (data, code) = http.call_raw(Method::POST, "/send/file", &[("device_id", id)], Some((format!("multipart/form-data; boundary={boundary}"), body)), Duration::from_secs(60)).await?;
+                Self::gowa_check(&data, code)
+            }
+            Provider::Openwa { .. } => Err(WaError::Refused("not supported".into())),
         }
     }
 

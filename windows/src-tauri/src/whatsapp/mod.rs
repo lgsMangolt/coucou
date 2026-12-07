@@ -21,6 +21,7 @@ pub mod orders;
 pub mod prefs;
 pub mod process;
 pub mod provider;
+pub mod folha;
 pub mod grafica;
 pub mod suggest;
 pub mod webhook;
@@ -1549,7 +1550,13 @@ async fn print_now(id: u64) -> Result<String, String> {
         .find(|(n, o)| *n == id && !o.printed)
         .and_then(|(_, o)| o.job.clone())
         .ok_or_else(|| crate::i18n::t("That order is no longer waiting."))?;
-    let (pdf, _) = fetch_order_file(id).await?;
+    // A laid-out sheet prints in place of the customer's file.
+    let sheet = ctl().orders.iter().find(|(n, _)| *n == id).and_then(|(_, o)| o.sheet.clone());
+    let pdf = match sheet {
+        Some(sheet) if std::path::Path::new(&sheet.pdf).exists() => sheet.pdf,
+        Some(_) => return Err(crate::i18n::t("Could not fetch the file.")),
+        None => fetch_order_file(id).await?.0,
+    };
     let (names, busy) = crate::printers::queue();
     let printer = orders::printer(&job.kind, &config.impressoras, &names, &busy);
     if !names.contains(&printer) {
@@ -1660,6 +1667,11 @@ async fn read_order(gen: u64, chat: String) {
         }
         other => other,
     };
+    // Several pieces to an A4 (cartões…): the sheet is laid out from the customer's own PDF.
+    let sheet = match &answer {
+        Ok(orders::Reading::Order(asked)) => prepare_sheet(&chat, &name, asked).await,
+        _ => None,
+    };
     let (names, busy) = crate::printers::queue();
     let fresh = {
         let mut c = ctl();
@@ -1685,14 +1697,21 @@ async fn read_order(gen: u64, chat: String) {
             paid: false,
             printed: false,
             item: String::new(),
+            sheet: None,
         };
         match answer {
             Ok(orders::Reading::Order(asked)) => {
                 let kind = config.item(&asked.item).map(|i| i.impressora.clone()).unwrap_or_default();
                 // One PDF in whole copies: Coucou can print it as it is (orders::job).
                 let pages: HashMap<String, u32> = c.order_pages.iter().filter(|(_, n)| **n > 0).map(|(k, n)| (k.clone(), *n)).collect();
-                let job = c.inbox.conversations.get(&chat).and_then(|conv| orders::job(&asked, conv, &pages, &config));
+                let job = match &sheet {
+                    // A tight sheet may lose its edge in the printer: you look at it before it prints.
+                    Some((sheet, source)) if !sheet.tight => orders::sheet_job(&asked, source.clone(), &config),
+                    Some(_) => None,
+                    None => c.inbox.conversations.get(&chat).and_then(|conv| orders::job(&asked, conv, &pages, &config)),
+                };
                 let order = orders::Order {
+                    sheet: sheet.map(|(s, _)| s),
                     quantity: asked.quantity,
                     lines: orders::price(&asked, &config),
                     note: asked.note.clone(),
@@ -1761,6 +1780,84 @@ async fn read_order(gen: u64, chat: String) {
         }
     }
     changed();
+}
+
+/// The A4 sheet of an order of small pieces: the customer's PDF is fetched and laid out (folha.rs)
+/// into their folder in Documents\Coucou\Pedidos. None when it cannot be done (more than one file or
+/// page, a page smaller than the piece…): the order is then quoted as before and left to you.
+async fn prepare_sheet(chat: &str, name: &str, asked: &orders::Asked) -> Option<(orders::Sheet, (String, String))> {
+    if SECOND {
+        return None;
+    }
+    let piece = asked.piece?;
+    let (provider, source) = {
+        let c = ctl();
+        let source = c.inbox.conversations.get(chat).and_then(|conv| orders::sheet_source(asked, conv))?;
+        (c.provider.clone()?, source)
+    };
+    let relative = provider.download(&source.0, chat).await.ok()?;
+    let downloaded = orders::downloaded(&process::working_dir(), &relative)?;
+    let stem = std::path::Path::new(&source.1).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let out = orders::folder(name).join(format!("{}.pdf", orders::safe_name(&format!("Folha - {stem}"))));
+    let (quantity, pieces) = (asked.quantity, asked.pieces);
+    let built = tauri::async_runtime::spawn_blocking(move || {
+        if let Some(dir) = out.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        }
+        let size = (f64::from(piece.0) / 10.0, f64::from(piece.1) / 10.0);
+        folha::build(&downloaded, &out, size).map(|b| (b, out))
+    })
+    .await
+    .ok()?;
+    match built {
+        // The quote charged this many sheets: the layout must hold the pieces on them.
+        Ok((built, out)) if built.layout.per_sheet() * quantity >= pieces => {
+            Some((orders::Sheet { pdf: out.to_string_lossy().into_owned(), per_sheet: built.layout.per_sheet(), tight: built.layout.tight(), proof_sent: false }, source))
+        }
+        Ok(_) => {
+            crate::log::line("whatsapp: a sheet layout does not hold the quoted pieces: left as a plain order");
+            None
+        }
+        Err(reason) => {
+            crate::log::line(format!("whatsapp: could not lay out a sheet: {reason}"));
+            None
+        }
+    }
+}
+
+/// The proof of an order's sheet goes to the customer (the PDF itself, with a line on what it is):
+/// once, and only after the quote. True when it went.
+async fn send_proof(id: u64) -> bool {
+    if SECOND {
+        return false;
+    }
+    let (provider, chat, sheet) = {
+        let c = ctl();
+        let Some((_, order)) = c.orders.iter().find(|(n, _)| *n == id) else { return false };
+        let Some(sheet) = order.sheet.clone().filter(|s| !s.tight && !s.proof_sent) else { return false };
+        let Some(provider) = c.provider.clone() else { return false };
+        (provider, order.chat.clone(), sheet)
+    };
+    let path = sheet.pdf.clone();
+    let Some(bytes) = tauri::async_runtime::spawn_blocking(move || std::fs::read(path).ok()).await.ok().flatten() else { return false };
+    let caption = format!("Prova da folha: {} por folha, com marcas de corte. Se estiver tudo certo é só me dizer 🙂", sheet.per_sheet);
+    let name = std::path::Path::new(&sheet.pdf).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "prova.pdf".into());
+    let key = model::normalized(&chat);
+    match provider.send_file(&key, &name, bytes, &caption).await {
+        Ok(()) => {
+            if let Some((_, order)) = ctl().orders.iter_mut().find(|(n, _)| *n == id) {
+                if let Some(sheet) = order.sheet.as_mut() {
+                    sheet.proof_sent = true;
+                }
+            }
+            crate::log::line("whatsapp: the proof of a sheet went to the customer");
+            true
+        }
+        Err(e) => {
+            crate::log::line(format!("whatsapp: could not send the proof of a sheet: {e:?}"));
+            false
+        }
+    }
 }
 
 /// The owner hears that an order of one customer is for them once in this long.
@@ -1837,6 +1934,7 @@ async fn answer_alone(id: u64, quiet_minutes: u32) {
             order.state = orders::State::Quoted;
         }
     }
+    send_proof(id).await;
 }
 
 /// A customer sent a voice note, which Coucou cannot hear: it asks for it in writing, by itself
@@ -2917,6 +3015,7 @@ pub async fn whatsapp_order_quote(window: WebviewWindow, id: u64) -> Result<(), 
     if let Some((_, order)) = ctl().orders.iter_mut().find(|(n, _)| *n == id) {
         order.state = orders::State::Quoted;
     }
+    send_proof(id).await;
     changed();
     Ok(())
 }
@@ -3473,6 +3572,7 @@ mod tests {
             paid: false,
             printed: false,
             item: String::new(),
+            sheet: None,
         }
     }
 

@@ -2,6 +2,46 @@
   "about": "What's new, shown once in the island after Coucou updates itself (src/whats-new/). Every Windows and Linux release adds its entry here, in the 14 languages: 1 to 4 items, a short title and one line each, an icon from scripts/test-whats-new.py. python3 scripts/test-whats-new.py checks it.",
   "releases": [
     {
+      "version": "0.25.0",
+      "items": [
+        {
+          "icon": "paint",
+          "title": {
+            "en": "Sheet proof",
+            "zh-Hans": "拼版校样",
+            "hi": "शीट प्रूफ़",
+            "es": "Prueba de hoja",
+            "ar": "معاينة الورقة",
+            "fr": "Épreuve de planche",
+            "bn": "শিট প্রুফ",
+            "pt-BR": "Prova da folha",
+            "ru": "Проба листа",
+            "id": "Contoh lembar",
+            "de": "Bogenprobe",
+            "tr": "Sayfa provası",
+            "ko": "시트 시안",
+            "ja": "面付けの校正"
+          },
+          "detail": {
+            "en": "Small pieces like cards are laid out on an A4 and the proof goes to the customer before printing.",
+            "zh-Hans": "名片等小件会拼在一张 A4 上，打印前先把校样发给客户确认。",
+            "hi": "कार्ड जैसे छोटे टुकड़े A4 पर सजते हैं और छपाई से पहले ग्राहक को प्रूफ़ जाता है।",
+            "es": "Las piezas pequeñas, como tarjetas, se colocan en un A4 y la prueba va al cliente antes de imprimir.",
+            "ar": "تُرتَّب القطع الصغيرة كالبطاقات على ورقة A4 وتُرسل المعاينة للعميل قبل الطباعة.",
+            "fr": "Les petites pièces, comme les cartes, sont placées sur un A4 et l'épreuve part au client avant l'impression.",
+            "bn": "কার্ডের মতো ছোট জিনিস A4-এ সাজানো হয়, ছাপার আগে গ্রাহকের কাছে প্রুফ যায়।",
+            "pt-BR": "Peças pequenas, como cartões, são montadas numa A4 e a prova vai ao cliente antes de imprimir.",
+            "ru": "Мелкие изделия, например визитки, раскладываются на A4, и клиент получает пробу до печати.",
+            "id": "Potongan kecil seperti kartu ditata pada A4 dan contohnya dikirim ke pelanggan sebelum dicetak.",
+            "de": "Kleine Teile wie Karten werden auf A4 angeordnet; der Kunde bekommt vor dem Druck eine Probe.",
+            "tr": "Kartlar gibi küçük parçalar A4'e dizilir ve baskıdan önce müşteriye prova gider.",
+            "ko": "명함 같은 작은 인쇄물을 A4에 배치하고, 인쇄 전에 고객에게 시안을 보냅니다.",
+            "ja": "名刺などの小物はA4に面付けし、印刷前にお客様へ校正を送ります。"
+          }
+        }
+      ]
+    },
+    {
       "version": "0.24.1",
       "items": [
         {
