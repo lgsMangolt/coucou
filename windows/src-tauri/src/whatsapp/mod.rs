@@ -22,6 +22,7 @@ pub mod prefs;
 pub mod process;
 pub mod provider;
 pub mod folha;
+pub mod horario;
 pub mod grafica;
 pub mod suggest;
 pub mod webhook;
@@ -306,6 +307,14 @@ struct Ctl {
     manager_told: HashMap<String, i64>,
     /// Customers whose "yes" just approved a quote: the pill says so.
     order_news: Vec<String>,
+    /// The owner's own chat (pedidos.json `avisar_numero`): never read as a customer's.
+    owner_chat: Option<String>,
+    /// Customers who wrote and may have to be told the shop is closed (horario.rs).
+    closed_queue: Vec<String>,
+    /// When a customer was last told the shop is closed (ms).
+    closed_told: HashMap<String, i64>,
+    /// The owner's answers (yes or no) to "vai viajar na sexta?", waiting to be handled.
+    trip_answers: Vec<bool>,
 }
 
 static CTL: LazyLock<Mutex<Ctl>> = LazyLock::new(|| {
@@ -372,6 +381,10 @@ static CTL: LazyLock<Mutex<Ctl>> = LazyLock::new(|| {
         down_warned: false,
         previous_alive: 0,
         manager_told: HashMap::new(),
+        owner_chat: None,
+        closed_queue: Vec::new(),
+        closed_told: HashMap::new(),
+        trip_answers: Vec::new(),
         order_news: Vec::new(),
     })
 });
@@ -960,6 +973,9 @@ fn refresh() {
                         c.down = false;
                     }
                     c.me = status.me;
+                    if !SECOND {
+                        spawn(trip_step(gen));
+                    }
                     match status.link {
                         Link::Connected => {
                             if c.link != LinkState::Connected {
@@ -1201,11 +1217,25 @@ fn ingest(c: &mut Ctl, messages: Vec<Message>) -> (Option<String>, Vec<String>) 
         .then(|| message.text.clone());
         // Big groups are ignored; one whose size is not known yet waits for the answer before it is announced.
         let waiting_for_size = c.prefs.ignore_groups_over > 0 && model::is_group(&key) && !c.group_sizes.contains_key(&key);
-        let said = if from_me || model::is_group(&key) { None } else { Some(message.text.clone()) };
+        // The owner's own chat with the shop's number is never a customer's: his words there are
+        // read only as the answer to "vai viajar na sexta?".
+        let is_owner = !SECOND && !from_me && c.owner_chat.as_deref() == Some(key.as_str());
+        let trip = is_owner.then(|| horario::parse_trip_answer(&message.text)).flatten();
+        let said = if from_me || model::is_group(&key) || is_owner { None } else { Some(message.text.clone()) };
+        // A customer who may need to hear that the shop is closed: a file, a picture, a greeting, a
+        // question or words about printing.
+        let wants_shop = !SECOND
+            && !from_me
+            && !is_owner
+            && !model::is_group(&key)
+            && (matches!(message.media, model::Media::Document { .. } | model::Media::Image)
+                || orders::is_question(&message.text)
+                || orders::is_greeting(&message.text)
+                || orders::mentions_printing(&message.text));
         let typed = from_me.then(|| message.text.clone());
-        let receipt = (!from_me && !model::is_group(&key) && matches!(message.media, model::Media::Image | model::Media::Document { .. }))
+        let receipt = (!from_me && !is_owner && !model::is_group(&key) && matches!(message.media, model::Media::Image | model::Media::Document { .. }))
             .then(|| message.id.clone());
-        let audio = !from_me && !model::is_group(&key) && matches!(message.media, model::Media::Voice { .. } | model::Media::Audio { .. });
+        let audio = !from_me && !is_owner && !model::is_group(&key) && matches!(message.media, model::Media::Voice { .. } | model::Media::Audio { .. });
         let outcome = c.inbox.add(message, &filters, None, false);
         if let (Some(text), true) = (note, outcome != Outcome::Duplicate) {
             c.ledger_queue.push(text);
@@ -1216,6 +1246,12 @@ fn ingest(c: &mut Ctl, messages: Vec<Message>) -> (Option<String>, Vec<String>) 
         }
         if let (Some(id), true) = (receipt, outcome != Outcome::Duplicate) {
             receipt_step(c, &key, id);
+        }
+        if wants_shop && outcome != Outcome::Duplicate && !c.closed_queue.iter().any(|k| *k == key) {
+            c.closed_queue.push(key.clone());
+        }
+        if let (Some(yes), true) = (trip, outcome != Outcome::Duplicate) {
+            c.trip_answers.push(yes);
         }
         // A customer's voice note: Coucou cannot hear it, and asks for it in writing.
         if audio && outcome != Outcome::Duplicate && !c.audio_queue.iter().any(|k| *k == key) {
@@ -1733,6 +1769,19 @@ async fn read_order(gen: u64, chat: String) {
             Ok(orders::Reading::Nothing) => None,
             Err(reason) => {
                 crate::log::line(format!("whatsapp: could not read a print order: {reason}"));
+                // Three tries failed: the customer would wait for nothing, so you are told (once in
+                // a while per customer) to look at the conversation.
+                let tell = {
+                    let now = gateway::now_ms();
+                    let recent = c.manager_told.get(&chat).is_some_and(|at| now - *at < MANAGER_REPEAT_MS);
+                    if !recent {
+                        c.manager_told.insert(chat.clone(), now);
+                    }
+                    !recent
+                };
+                if tell && !SECOND {
+                    tell_owner(format!("⚠️ Coucou: não consegui ler o que {name} mandou (o modelo não respondeu). Dá uma olhada na conversa."));
+                }
                 None
             }
         }
@@ -1958,6 +2007,109 @@ async fn answer_audio(gen: u64, chat: String) {
     send_alone(gen, chat, orders::AUDIO_REPLY.to_string(), config.silencio_minutos, "a voice note").await;
 }
 
+fn today_local() -> (horario::Day, u32) {
+    let t = crate::platform::local_time();
+    (horario::Day::new(t.year, t.month, t.day), t.hour * 60 + t.minute)
+}
+
+/// A customer is told the shop is closed at most this often.
+const CLOSED_REPEAT_MS: i64 = 6 * 3_600_000;
+
+/// A customer wrote while the shop is closed (lunch, evening, weekend, a short Friday): they are
+/// told when it opens, and that what they send is noted, once in a few hours (horario.rs). Shop's
+/// account only, with the locks of send_alone.
+async fn closed_notice(gen: u64, chat: String) {
+    if SECOND {
+        return;
+    }
+    let config = tauri::async_runtime::spawn_blocking(orders::load).await.unwrap_or_default();
+    if !config.ativo || !config.responder_sozinho {
+        return;
+    }
+    let state = tauri::async_runtime::spawn_blocking(horario::load).await.unwrap_or_default();
+    let (day, minute) = today_local();
+    let Some(text) = horario::closed_notice(day, minute, &state) else { return };
+    {
+        let mut c = ctl();
+        let now = gateway::now_ms();
+        if c.generation != gen || c.closed_told.get(&chat).is_some_and(|at| now - *at < CLOSED_REPEAT_MS) {
+            return;
+        }
+        if c.closed_told.len() > 500 {
+            c.closed_told.clear();
+        }
+        c.closed_told.insert(chat.clone(), now);
+    }
+    send_alone(gen, chat, text, config.silencio_minutos, "the closed-hours notice").await;
+}
+
+/// On Wednesday (Thursday at the latest) the owner is asked whether he travels on Friday; only once
+/// for each Friday. Also keeps the owner's chat known, so his words there are never a customer's.
+async fn trip_step(gen: u64) {
+    if SECOND {
+        return;
+    }
+    let owner = tauri::async_runtime::spawn_blocking(|| orders::owner_chat(&orders::load().avisar_numero)).await.ok().flatten();
+    {
+        let mut c = ctl();
+        if c.generation != gen {
+            return;
+        }
+        c.owner_chat = owner.clone();
+        if c.link != LinkState::Connected || owner.is_none() {
+            return;
+        }
+    }
+    let (day, minute) = today_local();
+    if !horario::time_to_ask(day, minute) {
+        return;
+    }
+    let friday = horario::upcoming_friday(day);
+    let mut state = tauri::async_runtime::spawn_blocking(horario::load).await.unwrap_or_default();
+    if state.asked.contains(&friday.key()) {
+        return;
+    }
+    state.asked.push(friday.key());
+    // Saved before asking: a failing disk must not ask every minute.
+    if let Err(reason) = horario::save(&state) {
+        crate::log::line(format!("whatsapp: could not save the hours: {reason}"));
+        return;
+    }
+    crate::log::line("whatsapp: asking the owner whether he travels on Friday");
+    tell_owner(horario::trip_question(friday));
+}
+
+/// The owner answered "vai viajar na sexta?": yes makes that Friday a short one (until 11h30), and
+/// he gets the text for his WhatsApp status; no leaves it normal. Only the first answer to each
+/// question counts.
+async fn trip_answer(gen: u64, yes: bool) {
+    if SECOND || ctl().generation != gen {
+        return;
+    }
+    let (day, _) = today_local();
+    let friday = horario::upcoming_friday(day);
+    let mut state = tauri::async_runtime::spawn_blocking(horario::load).await.unwrap_or_default();
+    if !state.asked.contains(&friday.key()) || state.answered.contains(&friday.key()) {
+        return;
+    }
+    state.answered.push(friday.key());
+    if yes {
+        state.short_fridays.push(friday.key());
+    }
+    if let Err(reason) = horario::save(&state) {
+        crate::log::line(format!("whatsapp: could not save the hours: {reason}"));
+        return;
+    }
+    if yes {
+        crate::log::line("whatsapp: the owner travels on Friday: the shop closes at 11h30");
+        let (confirm, status) = horario::short_friday_texts(friday);
+        tell_owner(confirm);
+        tell_owner(status);
+    } else {
+        tell_owner(format!("👍 Coucou: sexta ({}) com o horário normal.", friday.short()));
+    }
+}
+
 /// A customer asked something with no file (orders::is_question). The model only says whether it
 /// is a question the owner already answered in "Para responder" (their words are then sent as they
 /// are, by itself, with the locks of answer_alone), a question for the owner (noted there, and the
@@ -1990,14 +2142,23 @@ async fn read_question(gen: u64, chat: String) {
         }
         let Some(prompt) = orders::prompt(conv, &HashMap::new()) else { return };
         let said: Vec<String> = orders::transcript(conv).into_iter().filter(|l| l.starts_with("Cliente:")).collect();
-        let found = (prompt, conv.name.clone(), said);
+        let found = (prompt, conv.name.clone(), said, horario::asks_hours(&last.text));
         if c.question_seen.len() > 2000 {
             c.question_seen.clear();
         }
         c.question_seen.insert(chat.clone(), last.id.clone());
         found
     };
-    let (prompt, name, said) = found;
+    let (prompt, name, said, asked_hours) = found;
+    // "Que horas vocês abrem?" is answered by the code, from the shop's own hours (horario.rs).
+    if asked_hours && config.responder_sozinho {
+        let state = tauri::async_runtime::spawn_blocking(horario::load).await.unwrap_or_default();
+        let (day, _) = today_local();
+        crate::log::line("whatsapp: answering a customer's question about the hours");
+        send_alone(gen, chat, horario::hours_text(day, &state), config.silencio_minutos, "the opening hours").await;
+        changed();
+        return;
+    }
     let owner = tauri::async_runtime::spawn_blocking(crate::memoria::answers).await.unwrap_or_default();
     let prompt = match orders::answers_block(&owner) {
         Some(block) => format!("{prompt}\n\n{block}"),
@@ -2034,7 +2195,10 @@ async fn read_question(gen: u64, chat: String) {
         // same locks as every automatic message.
         orders::Loose::Chat(text) if config.responder_sozinho => {
             let new_customer = ctl().inbox.conversations.get(&chat).is_some_and(|conv| !conv.is_group && conv.messages.iter().all(|m| !m.from_me));
-            if new_customer {
+            // While the shop is closed, the closed-hours notice is the answer to a greeting.
+            let state = tauri::async_runtime::spawn_blocking(horario::load).await.unwrap_or_default();
+            let (day, minute) = today_local();
+            if new_customer && horario::is_open(day, minute, &state) {
                 crate::log::line("whatsapp: answering a new customer's greeting");
                 send_alone(gen, chat.clone(), text, config.silencio_minutos, "a greeting").await;
             }
@@ -2532,7 +2696,7 @@ fn after_ingest(gen: u64, fresh: Option<String>, groups: Vec<String>) {
     if let Some(name) = fresh {
         pill(PillEvent::Message { name });
     }
-    let (notes, queued, approved, receipts, audios, questions) = {
+    let (notes, queued, approved, receipts, audios, questions, closed, trips) = {
         let mut c = ctl();
         (
             std::mem::take(&mut c.ledger_queue),
@@ -2541,8 +2705,16 @@ fn after_ingest(gen: u64, fresh: Option<String>, groups: Vec<String>) {
             std::mem::take(&mut c.receipt_queue),
             std::mem::take(&mut c.audio_queue),
             std::mem::take(&mut c.question_queue),
+            std::mem::take(&mut c.closed_queue),
+            std::mem::take(&mut c.trip_answers),
         )
     };
+    for chat in closed {
+        spawn(closed_notice(gen, chat));
+    }
+    for yes in trips {
+        spawn(trip_answer(gen, yes));
+    }
     for text in notes {
         spawn(read_note(gen, text));
     }
@@ -3404,6 +3576,10 @@ mod tests {
         down_warned: false,
         previous_alive: 0,
         manager_told: HashMap::new(),
+        owner_chat: None,
+        closed_queue: Vec::new(),
+        closed_told: HashMap::new(),
+        trip_answers: Vec::new(),
             order_news: Vec::new(),
         }
     }

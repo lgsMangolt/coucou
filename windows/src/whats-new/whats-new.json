@@ -2,6 +2,46 @@
   "about": "What's new, shown once in the island after Coucou updates itself (src/whats-new/). Every Windows and Linux release adds its entry here, in the 14 languages: 1 to 4 items, a short title and one line each, an icon from scripts/test-whats-new.py. python3 scripts/test-whats-new.py checks it.",
   "releases": [
     {
+      "version": "0.26.0",
+      "items": [
+        {
+          "icon": "clock",
+          "title": {
+            "en": "Opening hours",
+            "zh-Hans": "营业时间",
+            "hi": "खुलने का समय",
+            "es": "Horario",
+            "ar": "ساعات العمل",
+            "fr": "Horaires",
+            "bn": "খোলার সময়",
+            "pt-BR": "Horário da loja",
+            "ru": "Часы работы",
+            "id": "Jam buka",
+            "de": "Öffnungszeiten",
+            "tr": "Çalışma saatleri",
+            "ko": "영업시간",
+            "ja": "営業時間"
+          },
+          "detail": {
+            "en": "Customers who write when closed hear when you reopen. On Wednesday Coucou asks if you travel Friday.",
+            "zh-Hans": "打烊时来信的客户会得知何时开门。周三 Coucou 会问你周五是否出行。",
+            "hi": "बंद समय में लिखने वाले को खुलने का समय बताया जाता है। बुधवार को Coucou शुक्रवार की यात्रा पूछता है।",
+            "es": "Quien escribe con la tienda cerrada sabe cuándo abre. El miércoles Coucou pregunta si viajas el viernes.",
+            "ar": "من يكتب أثناء الإغلاق يعرف موعد الفتح. وفي الأربعاء يسأل Coucou إن كنت ستسافر الجمعة.",
+            "fr": "Qui écrit pendant la fermeture sait quand on rouvre. Le mercredi, Coucou demande si vous voyagez vendredi.",
+            "bn": "বন্ধ থাকাকালীন লিখলে গ্রাহক খোলার সময় জানে। বুধবার Coucou জিজ্ঞেস করে শুক্রবার ভ্রমণ আছে কি না।",
+            "pt-BR": "Quem escreve com a loja fechada sabe quando abre. Na quarta o Coucou pergunta se você viaja na sexta.",
+            "ru": "Кто пишет в нерабочее время, узнаёт, когда откроемся. В среду Coucou спросит, едете ли вы в пятницу.",
+            "id": "Pelanggan yang menulis saat tutup tahu kapan buka. Hari Rabu Coucou tanya apakah Anda bepergian Jumat.",
+            "de": "Wer außerhalb der Zeiten schreibt, erfährt die Öffnung. Mittwochs fragt Coucou, ob Sie freitags reisen.",
+            "tr": "Kapalıyken yazan müşteri açılış saatini öğrenir. Çarşamba Coucou cuma seyahat edip etmediğinizi sorar.",
+            "ko": "영업 외 시간에 연락한 고객은 영업 시작 시각을 알게 됩니다. 수요일에 금요일 출장 여부를 묻습니다.",
+            "ja": "営業時間外に連絡したお客様に再開時刻を知らせます。水曜に金曜の出張かどうか尋ねます。"
+          }
+        }
+      ]
+    },
+    {
       "version": "0.25.1",
       "items": [
         {

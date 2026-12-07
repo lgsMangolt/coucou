@@ -951,8 +951,24 @@ pub fn parse_reply(reply: &str, config: &Config) -> Reading {
 
 /// Asks the model about one conversation.
 pub async fn read_order(prompt: &str, config: &Config) -> Result<Reading, String> {
-    let reply = crate::claude::complete(MODEL, &system(config), prompt, 300, TIMEOUT).await?;
+    let reply = complete_with_retries(&system(config), prompt, 300).await?;
     Ok(parse_reply(&reply, config))
+}
+
+/// The model's answer, asked up to 3 times: the Claude Code that answers can be slow when the PC is
+/// busy, and a customer left unread for that is a customer who waits for nothing.
+async fn complete_with_retries(system: &str, prompt: &str, max_tokens: u32) -> Result<String, String> {
+    let mut last = String::new();
+    for attempt in 0..3 {
+        if attempt > 0 {
+            tokio::time::sleep(Duration::from_secs(15)).await;
+        }
+        match crate::claude::complete(MODEL, system, prompt, max_tokens, TIMEOUT).await {
+            Ok(reply) => return Ok(reply),
+            Err(reason) => last = reason,
+        }
+    }
+    Err(last)
 }
 
 // ── The order ─────────────────────────────────────────────────────────────────
@@ -1184,7 +1200,7 @@ pub fn parse_question(reply: &str) -> Loose {
 
 /// Asks the model about a customer's question with no file.
 pub async fn read_question(prompt: &str) -> Result<Loose, String> {
-    let reply = crate::claude::complete(MODEL, QUESTION_SYSTEM, prompt, 120, TIMEOUT).await?;
+    let reply = complete_with_retries(QUESTION_SYSTEM, prompt, 120).await?;
     Ok(parse_question(&reply))
 }
 
