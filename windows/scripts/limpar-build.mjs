@@ -9,7 +9,10 @@
 // Tambem apaga os instaladores de versoes antigas em windows/release/, mantendo
 // as ultimas MANTER_VERSOES e os nomes fixos (Coucou-BR-setup.exe, Coucou-BR.msi).
 //
-// Roda sozinho no fim do `npm run pack`. A mao: `npm run limpar` (ou
+// E o cache incremental (target/<perfil>/incremental/): fica so a pasta mais nova
+// de cada crate.
+//
+// Roda sozinho no fim do `npm run pack` e antes do modo de desenvolvimento (predev). A mao: `npm run limpar` (ou
 // `node scripts/limpar-build.mjs --simular` para so listar).
 
 import { readdirSync, rmSync, statSync } from "node:fs";
@@ -58,6 +61,30 @@ export function buildsAntigas(target, pacotes = PACOTES) {
   return antigas;
 }
 
+/**
+ * Cache incremental antigo: em target/<perfil>/incremental/ cada crate ganha uma pasta
+ * "<crate>-<hash>" nova sempre que algo muda, e o cargo nunca apaga as velhas (em 12
+ * dias foram 122 pastas, 25 GB). Fica so a mais nova de cada crate.
+ */
+export function incrementalAntigo(target) {
+  const antigas = [];
+  for (const perfil of subpastas(target)) {
+    const porCrate = new Map();
+    for (const p of subpastas(join(perfil, "incremental"))) {
+      const nome = p.split(/[\\/]/).pop();
+      const crate = nome.replace(/-[^-]+$/, "");
+      const lista = porCrate.get(crate) ?? [];
+      lista.push({ p, t: statSync(p).mtimeMs });
+      porCrate.set(crate, lista);
+    }
+    for (const lista of porCrate.values()) {
+      lista.sort((a, b) => b.t - a.t);
+      antigas.push(...lista.slice(1).map((h) => h.p));
+    }
+  }
+  return antigas;
+}
+
 /** Versao de um instalador "Coucou-BR-0.14.2-nome-setup.exe" -> [0, 14, 2]; null nos nomes fixos. */
 export function versaoDe(arquivo) {
   const m = /^Coucou-BR-(\d+)\.(\d+)\.(\d+)-/.exec(arquivo);
@@ -85,7 +112,8 @@ export function instaladoresAntigos(release, manter = MANTER_VERSOES) {
 }
 
 export function limpar(raiz, { simular = false } = {}) {
-  const alvos = [...buildsAntigas(join(raiz, "target")), ...instaladoresAntigos(join(raiz, "release"))];
+  const target = join(raiz, "target");
+  const alvos = [...buildsAntigas(target), ...incrementalAntigo(target), ...instaladoresAntigos(join(raiz, "release"))];
   let bytes = 0;
   for (const alvo of alvos) {
     bytes += tamanho(alvo);

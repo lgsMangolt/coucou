@@ -66,6 +66,25 @@ test("instaladores: ficam as 3 versoes mais novas e os nomes fixos; 0.10 vem dep
   }
 });
 
+test("cache incremental: fica a pasta mais nova de cada crate, mesmo com hifen no nome", () => {
+  const raiz = mkdtempSync(join(tmpdir(), "limpar-"));
+  try {
+    const inc = join(raiz, "target", "debug", "incremental");
+    pasta(join(inc, "coucou_lib-aaa"), 1000);
+    pasta(join(inc, "coucou_lib-bbb"), 3000);
+    pasta(join(inc, "coucou-ccc"), 1000);
+    pasta(join(inc, "coucou-ddd"), 2000);
+    pasta(join(inc, "build_script_build-eee"), 1000);
+
+    const { alvos } = limpar(raiz);
+    assert.equal(alvos.length, 2);
+    for (const n of ["coucou_lib-bbb", "coucou-ddd", "build_script_build-eee"]) assert.ok(existsSync(join(inc, n)), n);
+    for (const n of ["coucou_lib-aaa", "coucou-ccc"]) assert.ok(!existsSync(join(inc, n)), n);
+  } finally {
+    rmSync(raiz, { recursive: true, force: true });
+  }
+});
+
 test("simular so lista, nao apaga", () => {
   const raiz = mkdtempSync(join(tmpdir(), "limpar-"));
   try {

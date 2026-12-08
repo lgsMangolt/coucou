@@ -10,7 +10,7 @@
     "test": "node --import ./tests/setup.mjs --test \"tests/**/*.test.mjs\"",
     "icons": "node scripts/gen-icons.mjs",
     "tauri": "tauri",
-    "predev": "cargo build --release -p coucou-hook",
+    "predev": "node scripts/limpar-build.mjs && cargo build --release -p coucou-hook",
     "prebuild": "cargo build --release -p coucou-hook",
     "pack": "tauri build && node scripts/pack.mjs && node scripts/limpar-build.mjs",
     "limpar": "node scripts/limpar-build.mjs"
