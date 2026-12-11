@@ -2,6 +2,81 @@
   "about": "What's new, shown once in the island after Coucou updates itself (src/whats-new/). Every Windows and Linux release adds its entry here, in the 14 languages: 1 to 4 items, a short title and one line each, an icon from scripts/test-whats-new.py. python3 scripts/test-whats-new.py checks it.",
   "releases": [
     {
+      "version": "0.28.0",
+      "items": [
+        {
+          "icon": "checklist",
+          "title": {
+            "en": "Smarter sizes and sharp prints",
+            "zh-Hans": "更省的尺寸，更清晰的打印",
+            "hi": "बेहतर साइज़, साफ़ प्रिंट",
+            "es": "Tamaños que ahorran, impresión nítida",
+            "ar": "مقاسات أوفر وطباعة أوضح",
+            "fr": "Formats malins, impression nette",
+            "bn": "সাশ্রয়ী মাপ, পরিষ্কার ছাপা",
+            "pt-BR": "Tamanho que economiza, impressão nítida",
+            "ru": "Выгодный размер, чёткая печать",
+            "id": "Ukuran hemat, cetak tajam",
+            "de": "Sparsame Größe, scharfer Druck",
+            "tr": "Tasarruflu boyut, net baskı",
+            "ko": "아끼는 크기, 선명한 인쇄",
+            "ja": "得なサイズ、くっきり印刷"
+          },
+          "detail": {
+            "en": "A slightly smaller size that fits more per sheet is offered, and a photo too small for its size is flagged.",
+            "zh-Hans": "稍小一点就能一张多排时会建议该尺寸；照片分辨率不够时会提醒。",
+            "hi": "थोड़ा छोटा साइज़ जिसमें शीट पर ज़्यादा आएँ, सुझाया जाता है; कम रिज़ॉल्यूशन वाली फ़ोटो पर चेतावनी।",
+            "es": "Se ofrece un tamaño algo menor que cabe más por hoja, y se avisa si la foto es pequeña para su tamaño.",
+            "ar": "يُقترح مقاس أصغر قليلًا يتسع لأكثر في الورقة، ويُنبَّه إن كانت الصورة صغيرة لمقاسها.",
+            "fr": "Un format un peu plus petit qui tient plus par feuille est proposé, et une photo trop petite est signalée.",
+            "bn": "একটু ছোট মাপে পাতায় বেশি ধরলে তা প্রস্তাব করা হয়; কম রেজোলিউশনের ছবিতে সতর্ক করা হয়।",
+            "pt-BR": "15x20 vira sugestão de 14,5x20 (2 por folha), e foto com resolução baixa para o tamanho é avisada.",
+            "ru": "Предлагается чуть меньший размер, если на лист влезает больше, и предупреждение о мелком фото.",
+            "id": "Ukuran sedikit lebih kecil yang muat lebih banyak per lembar disarankan; foto beresolusi rendah diberi tahu.",
+            "de": "Eine etwas kleinere Größe mit mehr pro Blatt wird vorgeschlagen, und zu kleine Fotos werden gemeldet.",
+            "tr": "Sayfaya daha çok sığan biraz küçük boyut önerilir; boyutuna göre küçük fotoğraf bildirilir.",
+            "ko": "조금 작게 하면 한 장에 더 들어갈 때 그 크기를 제안하고, 해상도가 낮은 사진은 알려 줍니다.",
+            "ja": "少し小さくすると1枚に多く入るならそのサイズを提案し、解像度不足の写真は知らせます。"
+          }
+        },
+        {
+          "icon": "checklist",
+          "title": {
+            "en": "It remembers the conversation",
+            "zh-Hans": "记得之前的对话",
+            "hi": "पिछली बातचीत याद रहती है",
+            "es": "Recuerda la conversación",
+            "ar": "يتذكّر المحادثة",
+            "fr": "Il se souvient de la conversation",
+            "bn": "আগের কথা মনে রাখে",
+            "pt-BR": "Lembra da conversa",
+            "ru": "Помнит переписку",
+            "id": "Ingat percakapan",
+            "de": "Merkt sich das Gespräch",
+            "tr": "Konuşmayı hatırlar",
+            "ko": "대화를 기억합니다",
+            "ja": "会話を覚えています"
+          },
+          "detail": {
+            "en": "Each customer's note keeps their last 20 messages, and Coucou reads it before answering.",
+            "zh-Hans": "每位顾客的笔记保存最近 20 条消息，Coucou 回复前会先读。",
+            "hi": "हर ग्राहक के नोट में आख़िरी 20 संदेश रहते हैं, और Coucou जवाब से पहले उसे पढ़ता है।",
+            "es": "La nota de cada cliente guarda sus últimos 20 mensajes, y Coucou la lee antes de responder.",
+            "ar": "تحفظ ملاحظة كل عميل آخر 20 رسالة، ويقرؤها Coucou قبل الرد.",
+            "fr": "La note de chaque client garde ses 20 derniers messages, et Coucou la lit avant de répondre.",
+            "bn": "প্রতি গ্রাহকের নোটে শেষ ২০টি বার্তা থাকে, আর Coucou উত্তরের আগে তা পড়ে।",
+            "pt-BR": "A nota de cada cliente guarda as últimas 20 mensagens, e o Coucou lê antes de responder.",
+            "ru": "В заметке клиента хранятся 20 последних сообщений, и Coucou читает её перед ответом.",
+            "id": "Catatan tiap pelanggan menyimpan 20 pesan terakhir, dan Coucou membacanya sebelum menjawab.",
+            "de": "Die Notiz jedes Kunden behält seine letzten 20 Nachrichten, und Coucou liest sie vor der Antwort.",
+            "tr": "Her müşterinin notu son 20 mesajı tutar; Coucou yanıtlamadan önce okur.",
+            "ko": "고객 메모에 최근 메시지 20개가 남고, Coucou는 답하기 전에 읽습니다.",
+            "ja": "各客のメモに直近20件のメッセージが残り、Coucouは返信前に読みます。"
+          }
+        }
+      ]
+    },
+    {
       "version": "0.27.0",
       "items": [
         {
