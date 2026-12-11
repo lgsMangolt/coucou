@@ -133,7 +133,7 @@ fn facts_of(note: &str) -> Option<String> {
 const PENDING_NOTE: &str = "Para responder.md";
 const ANSWER: &str = "- Resposta:";
 const PENDING_HEAD: &str = "# Para responder\n\n\
-O Coucou anota aqui o que ele não soube responder sozinho (pedidos que foram para o gerente).\n\n\
+O Coucou anota aqui o que ele não soube responder sozinho (o que ele passou para um humano). Cada cliente tem um bloco por dia: se a conversa continua, o mesmo bloco é atualizado.\n\n\
 **Como usar:** escreva a sua resposta depois de `Resposta:`, do jeito que mandaria no WhatsApp. \
 Na próxima vez que um cliente pedir a mesma coisa, o Coucou manda as suas palavras, sem mudar nada. \
 Para ele parar de usar uma resposta, apague a resposta (ou o bloco inteiro).\n";
@@ -173,13 +173,25 @@ fn pending_in(base: &Path, name: &str, phone: &str, why: &str, said: &[String], 
     let path = base.join(PENDING_NOTE);
     let old = std::fs::read_to_string(&path).unwrap_or_default();
     let why = one_line(why, 120).replace('#', "");
-    let title = if why.trim().is_empty() { "Pedido para o gerente".to_string() } else { why.trim().to_string() };
+    let title = if why.trim().is_empty() { "Pedido para você".to_string() } else { why.trim().to_string() };
     let tail: String = phone.chars().filter(char::is_ascii_digit).collect::<Vec<_>>().iter().rev().take(4).rev().collect();
     let who = if name.trim().is_empty() { format!("final {tail}") } else { format!("{} (final {tail})", one_line(name, 60)) };
     // Still waiting for an answer, same request, same customer: once is enough.
     if sections(&old).iter().any(|s| s.title == title && s.answer.is_empty() && s.body.contains(&who)) {
         return Ok(());
     }
+    // One block per customer a day: the same conversation going on updates its unanswered block
+    // (moved to the end, with the newest words) instead of adding another one.
+    let day = when.split(' ').next().unwrap_or(when);
+    let mine = format!("- Cliente: {who} · {day}");
+    let mut parts: Vec<String> = old.split("\n## ").map(str::to_string).collect();
+    if let Some(i) = (1..parts.len()).rev().find(|&i| {
+        let block = format!("\n## {}", parts[i]);
+        block.contains(&mine) && sections(&block).first().is_some_and(|s| s.answer.is_empty())
+    }) {
+        parts.remove(i);
+    }
+    let old = parts.join("\n## ");
     let lines: Vec<String> = said.iter().rev().take(4).rev().map(|l| format!("  > {}", one_line(l, 200))).collect();
     let mut out = if old.trim().is_empty() { PENDING_HEAD.to_string() } else { old.trim_end().to_string() + "\n" };
     out.push_str(&format!("\n## {title}\n- Cliente: {who} · {when}\n"));
@@ -787,7 +799,7 @@ mod tests {
         assert!(context_in(&base, "outro@s.whatsapp.net").is_none(), "another customer's memory is never shown");
 
         // Another Ana gets her own note.
-        write_in(&base, "5554888880000@s.whatsapp.net", "Ana", "+5554888880000", entry("x", "2026-11-26", "", "Com o gerente")).unwrap();
+        write_in(&base, "5554888880000@s.whatsapp.net", "Ana", "+5554888880000", entry("x", "2026-11-26", "", "Com você")).unwrap();
         assert!(base.join("Clientes").join("Ana (final 0000) 2.md").exists());
         let _ = std::fs::remove_dir_all(&base);
     }
@@ -985,5 +997,24 @@ mod tests {
         let note = std::fs::read_to_string(&path).unwrap();
         assert!(note.contains("O cento sai R$ 60,00.") && note.contains("Caio (final 2222)"), "{note}");
         assert_eq!(answers_in(&base).len(), 1);
+
+        // The same conversation going on the same day updates its block: one per customer a day.
+        let fran = |why: &str, line: &str, when: &str| pending_in(&base, "Fran", "+5554981158852", why, &[format!("Cliente: {line}")], when).unwrap();
+        fran("40 fotos 15x20 couchê", "40 unidades 15x20", "09/12/2026 09:51");
+        fran("40 fotos 14,5x20, corte acima de 10 folhas", "Isso", "09/12/2026 10:11");
+        fran("vocês fazem a arte?", "Vcs conseguem fazer ai essa arte?", "09/12/2026 10:23");
+        let note = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(note.matches("Fran (final 8852)").count(), 1, "{note}");
+        assert!(note.contains("## vocês fazem a arte?") && note.contains("· 09/12/2026 10:23") && !note.contains("40 fotos"), "{note}");
+        assert!(note.contains("O cento sai R$ 60,00.") && note.contains("Caio (final 2222)") && note.contains("## banner em lona"), "others are kept: {note}");
+        // Another day, a new block.
+        fran("prazo", "fica pronto amanhã?", "10/12/2026 09:00");
+        assert_eq!(std::fs::read_to_string(&path).unwrap().matches("Fran (final 8852)").count(), 2);
+        // An answered block of the day is kept: the next question opens a new one.
+        let note = std::fs::read_to_string(&path).unwrap().replacen("· 10/12/2026 09:00\n- O cliente disse:\n  > Cliente: fica pronto amanhã?\n- Resposta:", "· 10/12/2026 09:00\n- O cliente disse:\n  > Cliente: fica pronto amanhã?\n- Resposta: Fica sim!", 1);
+        std::fs::write(&path, note).unwrap();
+        fran("endereço", "onde fica?", "10/12/2026 11:00");
+        let note = std::fs::read_to_string(&path).unwrap();
+        assert!(note.contains("Fica sim!") && note.contains("## endereço"), "{note}");
     }
 }

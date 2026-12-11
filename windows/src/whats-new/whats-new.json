@@ -2,6 +2,81 @@
   "about": "What's new, shown once in the island after Coucou updates itself (src/whats-new/). Every Windows and Linux release adds its entry here, in the 14 languages: 1 to 4 items, a short title and one line each, an icon from scripts/test-whats-new.py. python3 scripts/test-whats-new.py checks it.",
   "releases": [
     {
+      "version": "0.27.0",
+      "items": [
+        {
+          "icon": "checklist",
+          "title": {
+            "en": "Documents priced at once",
+            "zh-Hans": "文件直接报价",
+            "hi": "दस्तावेज़ का दाम तुरंत",
+            "es": "Documentos con precio al momento",
+            "ar": "تسعير المستندات فورًا",
+            "fr": "Documents chiffrés tout de suite",
+            "bn": "নথির দাম সঙ্গে সঙ্গে",
+            "pt-BR": "Documento com preço na hora",
+            "ru": "Документы — цена сразу",
+            "id": "Dokumen langsung dihargai",
+            "de": "Dokumente sofort mit Preis",
+            "tr": "Belgelere hemen fiyat",
+            "ko": "문서는 바로 견적",
+            "ja": "書類はすぐ見積もり"
+          },
+          "detail": {
+            "en": "A bill or form to print goes out B&W, one copy, with its total; table questions get the table's prices.",
+            "zh-Hans": "要打印的账单或表格按黑白一份直接报总价；问价目表上的内容，直接回复表上的价格。",
+            "hi": "छापने वाला बिल या फ़ॉर्म ब्लैक-एंड-व्हाइट, एक कॉपी, कुल दाम के साथ; तालिका के सवालों पर तालिका के दाम।",
+            "es": "Una boleta o formulario sale en B/N, una copia, con su total; las dudas de la tabla reciben sus precios.",
+            "ar": "الفاتورة أو النموذج يُسعَّر أبيض وأسود بنسخة واحدة مع المجموع؛ وأسئلة الجدول تُجاب بأسعاره.",
+            "fr": "Une facture part en noir et blanc, un exemplaire, avec son total ; le tarif répond aux questions de prix.",
+            "bn": "বিল বা ফর্ম সাদা-কালো, এক কপি, মোট দামসহ; তালিকার প্রশ্নে তালিকার দাম।",
+            "pt-BR": "Boleto, guia ou currículo sai P&B, 1 cópia, com o total na hora; pergunta da tabela recebe o preço dela.",
+            "ru": "Счёт или бланк — ч/б, одна копия, с итогом; на вопросы по прайсу — цены из прайса.",
+            "id": "Tagihan atau formulir dicetak hitam-putih, satu salinan, dengan total; pertanyaan tabel dijawab harganya.",
+            "de": "Rechnung oder Formular: schwarz-weiß, ein Exemplar, mit Summe; Fragen zur Preisliste bekommen ihre Preise.",
+            "tr": "Fatura veya form siyah-beyaz, tek kopya, toplamıyla; tablo sorularına tablonun fiyatı.",
+            "ko": "고지서나 서류는 흑백 1부로 바로 합계를 보내고, 가격표 질문엔 표의 가격으로 답합니다.",
+            "ja": "請求書や書類は白黒1部で合計をすぐ送り、料金表の質問には表の価格で答えます。"
+          }
+        },
+        {
+          "icon": "checklist",
+          "title": {
+            "en": "Fewer repeats, tidier notes",
+            "zh-Hans": "少重复，笔记更整齐",
+            "hi": "कम दोहराव, साफ़ नोट",
+            "es": "Menos repeticiones, notas ordenadas",
+            "ar": "تكرار أقل وملاحظات أنظف",
+            "fr": "Moins de répétitions, notes rangées",
+            "bn": "কম পুনরাবৃত্তি, গোছানো নোট",
+            "pt-BR": "Menos repetição, anotações enxutas",
+            "ru": "Меньше повторов, аккуратнее заметки",
+            "id": "Lebih sedikit ulangan, catatan rapi",
+            "de": "Weniger Wiederholung, aufgeräumte Notizen",
+            "tr": "Daha az tekrar, düzenli notlar",
+            "ko": "반복은 줄고 메모는 깔끔하게",
+            "ja": "繰り返し減、メモすっきり"
+          },
+          "detail": {
+            "en": "\"Hold on\" no longer brings the question again, and each customer has one note a day for you to answer.",
+            "zh-Hans": "顾客说\"稍等\"不会再被重复提问；每位顾客每天只有一条待您回答的笔记。",
+            "hi": "\"रुको\" कहने पर सवाल दोबारा नहीं जाता, और हर ग्राहक का दिन में एक ही नोट होता है।",
+            "es": "Un \"espera\" ya no repite la pregunta, y cada cliente tiene una nota por día para que respondas.",
+            "ar": "عبارة \"لحظة\" لم تعد تعيد السؤال، ولكل عميل ملاحظة واحدة في اليوم لتجيب عنها.",
+            "fr": "Un « attends » ne relance plus la question, et chaque client a une note par jour à répondre.",
+            "bn": "\"একটু দাঁড়ান\" বললে প্রশ্ন আর ফেরে না, আর প্রতি গ্রাহকের দিনে একটি নোট।",
+            "pt-BR": "\"Perai\" não faz o Coucou perguntar de novo, e cada cliente tem um bloco por dia no Para responder.",
+            "ru": "«Секунду» больше не вызывает повторный вопрос, а у каждого клиента одна заметка в день.",
+            "id": "\"Sebentar\" tak lagi memicu pertanyaan ulang, dan tiap pelanggan punya satu catatan per hari.",
+            "de": "Ein „Moment“ löst die Frage nicht erneut aus, und jeder Kunde hat eine Notiz pro Tag.",
+            "tr": "\"Bekle\" artık soruyu tekrarlatmıyor; her müşterinin günde tek notu var.",
+            "ko": "\"잠깐만요\"에 같은 질문을 다시 하지 않고, 고객마다 하루 한 메모만 남깁니다.",
+            "ja": "「ちょっと待って」で同じ質問を繰り返さず、客ごとにメモは1日1件です。"
+          }
+        }
+      ]
+    },
+    {
       "version": "0.26.0",
       "items": [
         {

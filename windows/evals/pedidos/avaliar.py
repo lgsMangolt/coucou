@@ -38,7 +38,7 @@ def read(reply):
     if "gerente" in j:
         return {"tipo": "gerente", "texto": j["gerente"]}
     if "item" in j:
-        return {"tipo": "pedido", "item": j.get("item"), "quantidade": j.get("quantidade"), "acabamentos": j.get("acabamentos") or [],
+        return {"tipo": "pedido", "documento": j.get("documento") is True, "item": j.get("item"), "quantidade": j.get("quantidade"), "acabamentos": j.get("acabamentos") or [],
                 "tamanho": j.get("tamanho") or "A4", "pecas": j.get("pecas")}
     return {"tipo": "invalido"}
 
@@ -85,6 +85,12 @@ def main():
             paper = ["oficio", "sulfite", "normal", "comum", "couche", "150", "300", "papel", "brilh", "foto", "gross", "durinh", "cartolina", "simples"]
             if __import__("os").environ.get("CHECA_PAPEL") and got.get("tipo") == "pedido" and got.get("item") in ("color", "a3_color") and not any(w in said for w in paper):
                 got = {"tipo": "perguntar", "texto": "(código) folha ofício ou couchê?"}
+            # The same check as Coucou's code (orders::asked_to_print): a document the customer never asked
+            # to print (a bill sent to the shop) is asked about once, never priced.
+            words = ["imprim", "impress", "copia", "xerox", "folha", "pagina", "colorid", "preto e branco", "p&b"]
+            typed = __import__("re").sub(r"\[arquivo:[^\]]*\]", "", said).replace("ó", "o").replace("á", "a")
+            if got.get("tipo") == "pedido" and got.get("documento") and not any(w in typed for w in words):
+                got = {"tipo": "perguntar", "texto": "(código) é pra imprimir? se for, P&B, 1 cópia de cada"}
         except Exception as e:  # noqa: BLE001
             got = {"tipo": "erro", "texto": str(e)[:80]}
         return m, c, got

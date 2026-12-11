@@ -1694,12 +1694,25 @@ async fn read_order(gen: u64, chat: String) {
     let answer = orders::read_order(&prompt, &config).await;
     // The code checks what the model read: a colour order with no paper named is asked about.
     let answer = match answer {
-        Ok(orders::Reading::Order(asked)) => {
-            let unsaid = ctl().inbox.conversations.get(&chat).and_then(|conv| orders::paper_unsaid(&asked.item, conv));
-            Ok(match unsaid {
-                Some(question) => orders::Reading::Ask(question.to_string()),
-                None => orders::Reading::Order(asked),
-            })
+        Ok(orders::Reading::Order(mut asked)) => {
+            let (unsaid, to_print) = {
+                let c = ctl();
+                let conv = c.inbox.conversations.get(&chat);
+                (conv.and_then(|conv| orders::paper_unsaid(&asked.item, conv)), conv.is_some_and(orders::asked_to_print))
+            };
+            // A document is P&B, one copy, when the customer asked to print it ("uma cópia ali pra
+            // pagamento"); a guia sent with no word about printing is asked about once, never priced.
+            if asked.documento && !to_print {
+                Ok(orders::Reading::Ask(orders::DOC_ASK.to_string()))
+            } else {
+                if asked.documento {
+                    asked.intro = if asked.intro.is_empty() { orders::DOC_INTRO.to_string() } else { format!("{} {}", orders::DOC_INTRO, asked.intro) };
+                }
+                Ok(match unsaid {
+                    Some(question) => orders::Reading::Ask(question.to_string()),
+                    None => orders::Reading::Order(asked),
+                })
+            }
         }
         other => other,
     };
@@ -2164,7 +2177,7 @@ async fn read_question(gen: u64, chat: String) {
         Some(block) => format!("{prompt}\n\n{block}"),
         None => prompt,
     };
-    let read = match orders::read_question(&prompt).await {
+    let read = match orders::read_question(&prompt, &config).await {
         Ok(read) => read,
         Err(why) => {
             crate::log::line(format!("whatsapp: could not read a customer's question: {why}"));
@@ -2191,6 +2204,15 @@ async fn read_question(gen: u64, chat: String) {
             None => note(String::new()),
         },
         orders::Loose::Note(title) => note(title),
+        // A line of the table: Coucou writes its price itself; an unknown id is noted, never guessed.
+        orders::Loose::Table(id) => match orders::table_answer(&config, &id) {
+            Some(text) if config.responder_sozinho => {
+                crate::log::line("whatsapp: answering a customer's question from the price table");
+                send_alone(gen, chat.clone(), text, config.silencio_minutos, "a price question").await;
+            }
+            Some(_) => {}
+            None => note(String::new()),
+        },
         // Small talk is answered only to someone the shop never wrote to (a new customer), with the
         // same locks as every automatic message.
         orders::Loose::Chat(text) if config.responder_sozinho => {
