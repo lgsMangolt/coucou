@@ -2039,8 +2039,7 @@ async fn answer_alone(id: u64, quiet_minutes: u32) {
     };
     crate::log::line("whatsapp: answering a print order by itself");
     note_coucou(&chat, "coucou", &text);
-    if !send(&chat, &text).await {
-        crate::log::line("whatsapp: could not answer a print order by itself".to_string());
+    if !send_auto(&chat, &text, "a print order").await {
         if let Some(past) = ctl().order_auto.get_mut(&chat) {
             past.retain(|(_, t)| *t != text);
         }
@@ -2206,7 +2205,6 @@ async fn read_question(gen: u64, chat: String) {
         }
         let Some(prompt) = orders::prompt(conv, &HashMap::new()) else { return };
         let said: Vec<String> = orders::transcript(conv).into_iter().filter(|l| l.starts_with("Cliente:")).collect();
-        let name = conv.name.clone();
         let found = (prompt, conv.name.clone(), said, horario::asks_hours(&last.text));
         if c.question_seen.len() > 2000 {
             c.question_seen.clear();
@@ -2314,8 +2312,7 @@ async fn send_alone(gen: u64, chat: String, text: String, quiet_minutes: u32, wh
     }
     crate::log::line(format!("whatsapp: answering {what} by itself"));
     note_coucou(&chat, "coucou", &text);
-    if !send(&chat, &text).await {
-        crate::log::line(format!("whatsapp: could not answer {what}"));
+    if !send_auto(&chat, &text, what).await {
         if let Some(past) = ctl().order_auto.get_mut(&chat) {
             past.retain(|(_, t)| *t != text);
         }
@@ -2651,7 +2648,7 @@ async fn answer_group(id: u64, quiet_minutes: u32) {
         (group, text)
     };
     note_coucou(&group, "coucou", &text);
-    if send(&group, &text).await {
+    if send_auto(&group, &text, "a print shop job").await {
         if let Some((_, job)) = ctl().jobs.iter_mut().find(|(n, _)| *n == id) {
             job.sent = true;
         }
@@ -2969,28 +2966,61 @@ fn close(chat: &str) {
 /// Sends a reply: only to a conversation already in the inbox, one at a time, a few a minute, and
 /// only from the user's own Enter or click in the card. True once the gateway took it.
 async fn send(chat: &str, text: &str) -> bool {
+    try_send(chat, text, false).await.is_ok()
+}
+
+/// Why a send did not go.
+#[derive(Debug, PartialEq)]
+enum SendFail {
+    /// Another message is going out, or a few went this minute: worth waiting for.
+    Wait(&'static str),
+    Failed(String),
+}
+
+/// What Coucou sends by itself waits for its turn (another message going out, the few-a-minute
+/// limit) for up to a minute and a half, instead of giving up: when Coucou opens with several
+/// customers waiting, their answers go one after the other. Why it did not go is logged.
+async fn send_auto(chat: &str, text: &str, what: &str) -> bool {
+    for _ in 0..30 {
+        match try_send(chat, text, true).await {
+            Ok(()) => return true,
+            Err(SendFail::Wait(_)) => tokio::time::sleep(Duration::from_secs(3)).await,
+            Err(SendFail::Failed(why)) => {
+                crate::log::line(format!("whatsapp: could not send {what}: {why}"));
+                return false;
+            }
+        }
+    }
+    crate::log::line(format!("whatsapp: could not send {what}: still busy after 90 s"));
+    false
+}
+
+async fn try_send(chat: &str, text: &str, auto: bool) -> Result<(), SendFail> {
     let key = model::normalized(chat);
     let (provider, gen, body, me) = {
         let mut c = ctl();
-        let Some(p) = c.provider.clone() else { return false };
+        let Some(p) = c.provider.clone() else { return Err(SendFail::Failed("WhatsApp is off".into())) };
         if c.sending {
-            return false;
+            return Err(SendFail::Wait("another message is going out"));
         }
         match model::check_reply(text, &key, &c.inbox) {
             Some(Refusal::TooLong) => {
                 c.send_error = Some(SendError::TooLong);
                 drop(c);
                 changed();
-                return false;
+                return Err(SendFail::Failed("too long".into()));
             }
-            Some(_) => return false,
+            Some(r) => return Err(SendFail::Failed(format!("{r:?}"))),
             None => {}
         }
         if !c.rate.allow(Instant::now()) {
+            if auto {
+                return Err(SendFail::Wait("a few messages went this minute"));
+            }
             c.send_error = Some(SendError::TooFast);
             drop(c);
             changed();
-            return false;
+            return Err(SendFail::Wait("too fast"));
         }
         c.sending = true;
         c.send_error = None;
@@ -3002,7 +3032,7 @@ async fn send(chat: &str, text: &str) -> bool {
         let mut c = ctl();
         // Turned off or restarted meanwhile: the inbox it belonged to is gone.
         if c.generation != gen {
-            return result.is_ok();
+            return result.map(|_| ()).map_err(|e| SendFail::Failed(format!("{e:?}")));
         }
         c.sending = false;
         match result {
@@ -3021,6 +3051,7 @@ async fn send(chat: &str, text: &str) -> bool {
                 Some(last)
             }
             Err(err) => {
+                crate::log::line(format!("whatsapp: the gateway refused a message: {err:?}"));
                 c.send_error = Some(match err {
                     WaError::Unreachable => SendError::Unreachable,
                     WaError::Unauthorized => SendError::Unauthorized,
@@ -3035,9 +3066,9 @@ async fn send(chat: &str, text: &str) -> bool {
     match receipt {
         Some(last) => {
             let _ = provider.mark_read(&key, last.as_deref()).await;
-            true
+            Ok(())
         }
-        None => false,
+        None => Err(SendFail::Failed("the gateway refused it".into())),
     }
 }
 

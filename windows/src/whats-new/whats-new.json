@@ -2,6 +2,46 @@
   "about": "What's new, shown once in the island after Coucou updates itself (src/whats-new/). Every Windows and Linux release adds its entry here, in the 14 languages: 1 to 4 items, a short title and one line each, an icon from scripts/test-whats-new.py. python3 scripts/test-whats-new.py checks it.",
   "releases": [
     {
+      "version": "0.28.1",
+      "items": [
+        {
+          "icon": "checklist",
+          "title": {
+            "en": "Replies wait their turn",
+            "zh-Hans": "自动回复会排队发送",
+            "hi": "जवाब अपनी बारी का इंतज़ार करते हैं",
+            "es": "Las respuestas esperan su turno",
+            "ar": "الردود تنتظر دورها",
+            "fr": "Les réponses attendent leur tour",
+            "bn": "উত্তর নিজের পালা পর্যন্ত অপেক্ষা করে",
+            "pt-BR": "Respostas esperam a vez",
+            "ru": "Ответы ждут своей очереди",
+            "id": "Balasan menunggu giliran",
+            "de": "Antworten warten, bis sie dran sind",
+            "tr": "Yanıtlar sırasını bekler",
+            "ko": "답장이 차례를 기다립니다",
+            "ja": "返信は順番を待ちます"
+          },
+          "detail": {
+            "en": "When Coucou opens with several customers waiting, its answers go one after the other instead of being dropped.",
+            "zh-Hans": "Coucou 打开时若有多位顾客在等，回复会依次发出，不会丢失。",
+            "hi": "कई ग्राहक इंतज़ार में हों तो Coucou के जवाब एक-एक करके जाते हैं, छूटते नहीं।",
+            "es": "Si Coucou abre con varios clientes esperando, sus respuestas salen una tras otra en vez de perderse.",
+            "ar": "إذا فُتح Coucou وهناك عدة عملاء ينتظرون، تُرسل ردوده واحدًا تلو الآخر بدل أن تضيع.",
+            "fr": "Avec plusieurs clients en attente à l'ouverture, les réponses partent l'une après l'autre, sans se perdre.",
+            "bn": "অনেক গ্রাহক অপেক্ষায় থাকলে Coucou-র উত্তর একে একে যায়, হারায় না।",
+            "pt-BR": "Ao abrir com vários clientes esperando, o Coucou manda as respostas uma depois da outra, sem desistir.",
+            "ru": "Если при запуске ждут несколько клиентов, ответы уходят по очереди, а не теряются.",
+            "id": "Saat Coucou dibuka dengan beberapa pelanggan menunggu, balasannya terkirim bergantian, tidak hilang.",
+            "de": "Warten beim Start mehrere Kunden, gehen die Antworten nacheinander raus statt verloren.",
+            "tr": "Açılışta bekleyen birkaç müşteri varsa yanıtlar kaybolmak yerine sırayla gider.",
+            "ko": "여러 고객이 기다릴 때 Coucou의 답장이 사라지지 않고 하나씩 나갑니다.",
+            "ja": "複数の客が待っていても、返信は失われず順番に送られます。"
+          }
+        }
+      ]
+    },
+    {
       "version": "0.28.0",
       "items": [
         {
