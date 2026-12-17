@@ -694,20 +694,48 @@ pub fn prompt(conversation: &Conversation, pages: &HashMap<String, u32>) -> Opti
     (!lines.is_empty()).then(|| format!("Conversation:\n{}", lines.join("\n")))
 }
 
-/// The PDFs the customer sent in the last messages whose pages are not counted yet (message ids).
+/// The PDFs and Word files the customer sent in the last messages whose pages are not counted yet
+/// (message ids).
 pub fn uncounted(conversation: &Conversation, pages: &HashMap<String, u32>) -> Vec<String> {
     recent(conversation)
         .iter()
         .filter(|m| !m.from_me && !pages.contains_key(&m.id))
-        .filter(|m| matches!(&m.media, Media::Document { name: Some(n) } if n.to_lowercase().ends_with(".pdf")))
+        .filter(|m| matches!(&m.media, Media::Document { name: Some(n) } if { let n = n.to_lowercase(); n.ends_with(".pdf") || n.ends_with(".docx") }))
         .map(|m| m.id.clone())
         .collect()
 }
 
-/// The pages of a PDF, or None when it cannot be read.
+/// A Word file bigger than this is not opened to count its pages.
+const MAX_DOCX_BYTES: u64 = 60 * 1024 * 1024;
+
+/// The pages of a PDF, or of a Word file (.docx) as Word last saved them, or None when it cannot
+/// be read.
 pub fn count_pages(path: &Path) -> Option<u32> {
+    let head = {
+        use std::io::Read;
+        let mut b = [0u8; 4];
+        std::fs::File::open(path).ok()?.read_exact(&mut b).ok()?;
+        b
+    };
+    if head == *b"PK\x03\x04" {
+        if std::fs::metadata(path).ok()?.len() > MAX_DOCX_BYTES {
+            return None;
+        }
+        return docx_pages(&std::fs::read(path).ok()?);
+    }
     let doc = lopdf::Document::load(path).ok()?;
     u32::try_from(doc.get_pages().len()).ok().filter(|n| *n > 0)
+}
+
+/// The `<Pages>` Word writes in docProps/app.xml; None when it is not there.
+pub fn docx_pages(zip: &[u8]) -> Option<u32> {
+    let entries = super::archive::entries(zip)?;
+    let entry = entries.iter().find(|e| e.name == "docProps/app.xml")?;
+    let xml = super::archive::read(zip, entry)?;
+    let xml = String::from_utf8_lossy(&xml);
+    let start = xml.find("<Pages>")? + "<Pages>".len();
+    let end = start + xml[start..].find("</Pages>")?;
+    xml[start..end].trim().parse::<u32>().ok().filter(|n| *n > 0 && *n < 10_000)
 }
 
 /// What the customer asks for, as the model read it: ids of the table. After `fit`, `quantity` is
@@ -1621,6 +1649,16 @@ pub fn only_files_since_coucou(conversation: &Conversation, coucou: &[String]) -
     !after.is_empty() && after.iter().all(|m| (m.text.trim().is_empty() && !matches!(m.media, Media::None)) || is_waiting_word(&m.text))
 }
 
+/// Since Coucou's last words the customer wrote an answer in text ("Colorido", "30"), not only
+/// files or a "claro, perai": the conversation is moving, so one more question is not nagging.
+pub fn answered_since_coucou(conversation: &Conversation, coucou: &[String]) -> bool {
+    let messages = &conversation.messages;
+    let Some(last) = messages.iter().rposition(|m| m.from_me && coucou.iter().any(|t| t.trim() == m.text.trim())) else {
+        return false;
+    };
+    messages[last + 1..].iter().any(|m| !m.from_me && !m.text.trim().is_empty() && !is_waiting_word(&m.text))
+}
+
 /// A customer left waiting while Coucou was closed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Waiting {
@@ -2005,6 +2043,37 @@ mod tests {
         assert!(only_files_since_coucou(&conversation(vec![from_me("1", &words[0]), said("2", "um momento, já te mando")]), &words));
         assert!(!only_files_since_coucou(&conversation(vec![from_me("1", &words[0]), said("2", "Claro"), said("3", "40 unidades colorida")]), &words));
         assert!(!is_waiting_word("sim") && !is_waiting_word("") && !is_waiting_word("2 cópias") && is_waiting_word("Perai"));
+    }
+
+    #[test]
+    fn a_customer_answering_each_question_in_text_may_get_one_more() {
+        // 17/12: "Colorido", then "30", and the page count was still missing.
+        let words = vec!["opa! recebi o arquivo natal. é pra imprimir?".to_string(), "show, colorido. quantas cópias seriam?".to_string()];
+        let flow = conversation(vec![sent("1", "natal.docx"), from_me("2", &words[0]), said("3", "Colorido"), from_me("4", &words[1]), said("5", "30")]);
+        assert!(answered_since_coucou(&flow, &words));
+        // Only files or a "perai" since the question: not an answer.
+        assert!(!answered_since_coucou(&conversation(vec![from_me("1", &words[1]), said("2", "perai")]), &words));
+        assert!(!answered_since_coucou(&conversation(vec![from_me("1", &words[1]), sent("2", "b.pdf")]), &words));
+        assert!(!answered_since_coucou(&conversation(vec![said("1", "30")]), &words));
+    }
+
+    #[test]
+    fn the_pages_of_a_word_file_are_read_from_what_word_saved() {
+        let app = br#"<?xml version="1.0"?><Properties><Template>Normal.dotm</Template><Pages>3</Pages><Words>120</Words></Properties>"#;
+        let zip = super::super::archive::tests::build(&[("word/document.xml", b"<w:document/>", true), ("docProps/app.xml", app, true)]);
+        assert_eq!(docx_pages(&zip), Some(3));
+        let dir = std::env::temp_dir().join(format!("coucou-docx-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("natal.docx");
+        std::fs::write(&path, &zip).unwrap();
+        assert_eq!(count_pages(&path), Some(3));
+        let _ = std::fs::remove_dir_all(&dir);
+        // A file saved by a tool that writes no page count: unknown, the question stays.
+        let none = super::super::archive::tests::build(&[("docProps/app.xml", b"<Properties></Properties>", false)]);
+        assert_eq!(docx_pages(&none), None);
+        assert_eq!(docx_pages(b"not a zip"), None);
+        let msgs = conversation(vec![sent("1", "natal.docx"), sent("2", "foto.jpg")]);
+        assert_eq!(uncounted(&msgs, &HashMap::new()), vec!["1".to_string()]);
     }
 
     #[test]

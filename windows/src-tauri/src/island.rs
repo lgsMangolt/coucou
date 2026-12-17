@@ -275,6 +275,21 @@ mod display_tests {
     }
 
     #[test]
+    fn a_dragged_island_keeps_its_spot_and_stays_on_its_display() {
+        // Centred: offset 0 puts a 720 px window in the middle of a 2560 px display at x = 1366.
+        assert_eq!(offset_x(1366, 2560, 720, 0.0), 1366 + 920);
+        // Dragged a quarter to the right, then read back from where its centre is.
+        let off = offset_of(1366, 2560, 1366.0 + 1280.0 + 640.0);
+        assert_eq!(off, 0.25);
+        assert_eq!(offset_x(1366, 2560, 720, off), 1366 + 920 + 640);
+        // Never off the display, whatever the offset; a few pixels from the middle is the middle.
+        assert_eq!(offset_x(0, 1366, 720, 0.5), 1366 - 720);
+        assert_eq!(offset_x(0, 1366, 720, -9.0), 0);
+        assert_eq!(offset_x(0, 1366, 720, f64::NAN), 323);
+        assert_eq!(offset_of(0, 1366, 690.0), 0.0);
+    }
+
+    #[test]
     fn a_display_is_found_again_after_changes() {
         let dell = d("DELL U2720Q", 1920, 0, 2560, 1440);
         let lap = d("eDP-1", 0, 0, 1920, 1200);
@@ -436,7 +451,8 @@ pub fn apply_geometry(app: &AppHandle, pref: &str, collapsed: Option<(f64, f64)>
     let (lw, lh) = collapsed.map(clamp_collapsed).unwrap_or((PANEL_W, PANEL_H));
     let pw = (lw * scale).round().max(1.0) as u32;
     let ph = (lh * scale).round().max(1.0) as u32;
-    let x = mp.x + (ms.width as i32 - pw as i32) / 2;
+    let offset = app.try_state::<crate::Shared>().map_or(0.0, |s| s.settings.lock().unwrap().island_offset);
+    let x = offset_x(mp.x, ms.width, pw, offset);
     let y = mp.y + top_inset(&m);
 
     // GTK never sizes a non-resizable window below its natural size (200 px
@@ -466,6 +482,85 @@ pub fn apply_geometry(app: &AppHandle, pref: &str, collapsed: Option<(f64, f64)>
             let _ = win.set_position(PhysicalPosition::new(x, y));
         }
     }
+}
+
+/// The window's left edge for an island whose centre sits `offset` display widths from the
+/// display's centre, kept whole on the display.
+fn offset_x(left: i32, width: u32, window: u32, offset: f64) -> i32 {
+    let free = width as i32 - window as i32;
+    let offset = if offset.is_finite() { offset.clamp(-0.5, 0.5) } else { 0.0 };
+    let x = free / 2 + (offset * width as f64).round() as i32;
+    left + x.clamp(0, free.max(0))
+}
+
+/// The offset of an island whose centre is at `centre` on a display starting at `left`.
+fn offset_of(left: i32, width: u32, centre: f64) -> f64 {
+    if width == 0 {
+        return 0.0;
+    }
+    let off = (centre - (left as f64 + width as f64 / 2.0)) / width as f64;
+    // A few pixels from the middle is the middle.
+    if off.abs() * width as f64 <= 12.0 { 0.0 } else { (off * 1000.0).round() / 1000.0 }
+}
+
+/// The island is dragged with the mouse (island.ts): it follows the pointer along the top of
+/// whichever display the pointer is on, and once the button is let go the display and the spot
+/// are kept in the settings. Windows only (it needs the global cursor and button state).
+pub fn drag(app: &AppHandle) {
+    static DRAGGING: AtomicBool = AtomicBool::new(false);
+    if !cfg!(windows) || DRAGGING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let Some(win) = window(app) else {
+        DRAGGING.store(false, Ordering::SeqCst);
+        return;
+    };
+    let (Some((cx, _)), Ok(pos), Ok(size)) = (cursor_physical(), win.outer_position(), win.outer_size()) else {
+        DRAGGING.store(false, Ordering::SeqCst);
+        return;
+    };
+    // Where on the island it was grabbed, so it does not jump under the pointer.
+    let grab = cx - (pos.x as f64 + size.width as f64 / 2.0);
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let started = std::time::Instant::now();
+        let mut last: Option<(Monitor, f64)> = None;
+        // A minute is far longer than any drag; it ends the loop if the button state is lost.
+        while left_button_down() && started.elapsed() < std::time::Duration::from_secs(60) {
+            if let (Some((x, y)), Some(win)) = (cursor_physical(), window(&app)) {
+                let monitors = app.available_monitors().unwrap_or_default();
+                if let Some(m) = monitors.iter().find(|m| monitor_contains(m, x, y)).cloned() {
+                    let w = win.outer_size().map(|s| s.width).unwrap_or(size.width);
+                    let centre = x - grab;
+                    let off = offset_of(m.position().x, m.size().width, centre);
+                    let left = offset_x(m.position().x, m.size().width, w, off);
+                    let top = m.position().y + top_inset(&m);
+                    let _ = win.set_position(PhysicalPosition::new(left, top));
+                    last = Some((m, off));
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(12));
+        }
+        DRAGGING.store(false, Ordering::SeqCst);
+        let Some((m, off)) = last else { return };
+        let key = describe(&m).key();
+        let Some(shared) = app.try_state::<crate::Shared>() else { return };
+        let settings = {
+            let mut s = shared.settings.lock().unwrap();
+            s.screen = key.clone();
+            s.island_offset = off;
+            s.clone()
+        };
+        if let Err(err) = crate::settings::save(&settings) {
+            crate::log::line(format!("could not save settings: {err}"));
+        }
+        crate::log::line(format!("island dragged to {key}, offset {off}"));
+        let collapsed = shared.gate.collapsed.load(Ordering::Relaxed);
+        let size = *shared.gate.collapsed_size.lock().unwrap();
+        let handle = app.clone();
+        let _ = app.run_on_main_thread(move || apply_geometry(&handle, &key, collapsed.then_some(size)));
+        let _ = app.emit("settings-changed", settings);
+    });
 }
 
 /// A closed island never grows past the panel, and never shrinks below one

@@ -74,11 +74,11 @@ pub fn read(zip: &[u8], entry: &Entry) -> Option<Vec<u8>> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// A zip as `zip` makes it: one stored entry and one deflated entry.
-    fn build(files: &[(&str, &[u8], bool)]) -> Vec<u8> {
+    pub(crate) fn build(files: &[(&str, &[u8], bool)]) -> Vec<u8> {
         let mut zip = Vec::new();
         let mut central = Vec::new();
         for (name, data, deflate) in files {

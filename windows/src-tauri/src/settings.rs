@@ -30,6 +30,10 @@ pub struct Settings {
     pub active_mode: String,
     /// "primary" = the main display, "cursor" = whichever display the mouse is on.
     pub screen: String,
+    /// Where the island sits along the top of its display, dragged there with the mouse: how far
+    /// its centre is from the display's centre, as a fraction of the display's width (0 =
+    /// centred). Only the drag changes it (island.rs); picking a display in Settings centres it.
+    pub island_offset: f64,
     pub autostart: bool,
     pub hooks_installed: bool,
     /// Claude model used by the chat. Changeable in the settings window.
@@ -168,6 +172,7 @@ impl Default for Settings {
             modes: Vec::new(),
             active_mode: String::new(),
             screen: "primary".into(),
+            island_offset: 0.0,
             autostart: false,
             hooks_installed: false,
             model: default_model(),
@@ -474,6 +479,7 @@ mod tests {
   "modes": [{"id": "work", "name": "Trabalho", "pills": ["integration_whatsapp"]}],
   "activeMode": "work",
   "screen": "cursor",
+  "islandOffset": 0.25,
   "autostart": true,
   "hooksInstalled": true,
   "model": "some-model",
@@ -1009,6 +1015,7 @@ mod tests {
                 "modes",
                 "activeMode",
                 "screen",
+                "islandOffset",
                 "autostart",
                 "hooksInstalled",
                 "model",

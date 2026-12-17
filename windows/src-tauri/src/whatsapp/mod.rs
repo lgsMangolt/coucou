@@ -1978,6 +1978,8 @@ const MANAGER_REPEAT_MS: i64 = 3 * 3_600_000;
 
 /// At most this many messages sent by Coucou to one customer in an hour.
 const AUTO_PER_HOUR: usize = 4;
+/// At most this many questions to one customer in half an hour, even when they answer each one.
+const MAX_QUESTIONS: usize = 3;
 /// How long Coucou remembers what it sent a customer (never the same words twice).
 const AUTO_MEMORY_MS: i64 = 12 * 3_600_000;
 
@@ -2015,14 +2017,18 @@ async fn answer_alone(id: u64, quiet_minutes: u32) {
         let you = conversation.map_or(true, |conv| orders::you_answered(conv, now, i64::from(quiet_minutes) * 60_000, &mine));
         let took = conversation.is_some_and(|conv| orders::took_over(conv, &mine));
         let unanswered = is_question && last_half_hour > 0 && conversation.is_some_and(|conv| orders::only_files_since_coucou(conv, &mine));
+        // Two questions in half an hour is the limit, unless the customer is answering each one in
+        // text ("Colorido", then "30"): then a third may go, never a fourth.
+        let answering = conversation.is_some_and(|conv| orders::answered_since_coucou(conv, &mine));
+        let too_many_questions = is_question && (last_half_hour >= MAX_QUESTIONS || (last_half_hour >= 2 && !answering));
         let quiet = if you {
             Some(format!("you wrote to the customer in the last {quiet_minutes} minutes"))
         } else if took {
             Some("you answered after the customer's last file: the order is yours".to_string())
         } else if unanswered {
             Some("the customer only sent more files since the question: not asked again".to_string())
-        } else if is_question && last_half_hour >= 2 {
-            Some("two questions already went to the customer in the last 30 minutes".to_string())
+        } else if too_many_questions {
+            Some(format!("{last_half_hour} questions already went to the customer in the last 30 minutes"))
         } else if this_hour >= AUTO_PER_HOUR {
             Some(format!("{AUTO_PER_HOUR} messages sent to the customer this hour"))
         } else if mine.iter().any(|t| *t == text) {

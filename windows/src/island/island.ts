@@ -146,6 +146,8 @@ export class Island {
 
   /** Where a press on Mochi started: moving past DRAG_THRESHOLD drags him out. */
   private botPress: { x: number; y: number } | null = null;
+  /** A press on the island itself (not Mochi, not a button or a field): it may become a drag of the island. */
+  private islandPress: { x: number; y: number } | null = null;
 
   /** The next reveal from hidden makes no peek (music starting, as on macOS). */
   private silentReveal = false;
@@ -1042,6 +1044,8 @@ export class Island {
       // A press on Mochi may become a drag out to the desktop.
       if (e.button === 0 && this.isBotHit(e.clientX, e.clientY)) {
         this.botPress = { x: e.clientX, y: e.clientY };
+      } else if (e.button === 0 && !grabsPointer(e.target)) {
+        this.islandPress = { x: e.clientX, y: e.clientY };
       }
       // Right-click on Mochi opens the wardrobe, and closes it again.
       if (e.button === 2 && this.isBotHit(e.clientX, e.clientY)) {
@@ -1071,6 +1075,17 @@ export class Island {
         this.desktop.carry(e.clientX, e.clientY);
         return;
       }
+      const grab = this.islandPress;
+      if (grab) {
+        if (!(e.buttons & 1)) {
+          this.islandPress = null;
+        } else if (Math.hypot(e.clientX - grab.x, e.clientY - grab.y) > DRAG_THRESHOLD) {
+          // Rust moves the window from here on, following the pointer, until the button is let go.
+          this.islandPress = null;
+          void Bridge.dragIsland();
+        }
+        return;
+      }
       const press = this.botPress;
       if (!press) return;
       if (!(e.buttons & 1)) {
@@ -1085,6 +1100,7 @@ export class Island {
     });
     window.addEventListener("mouseup", (e) => {
       this.botPress = null;
+      this.islandPress = null;
       if (this.desktop.carrying) this.desktop.carryEnd(e.clientX, e.clientY);
     });
 
@@ -1585,4 +1601,9 @@ export class Island {
   get chatHeight() {
     return chatPromptHeight(State.chatHistory.length);
   }
+}
+
+/** Buttons, links, fields and lists keep the pointer: a press on them never drags the island. */
+function grabsPointer(target: EventTarget | null): boolean {
+  return target instanceof Element && target.closest("button, a, input, textarea, select, [contenteditable], [role=button], .scroll, canvas.upload") != null;
 }

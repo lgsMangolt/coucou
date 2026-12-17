@@ -119,6 +119,8 @@ fn save_settings(app: AppHandle, shared: State<Shared>, settings: Settings) {
         // Where Mochi sits on the desktop is desktop.rs's to say, not a webview's.
         let mut settings = settings.clone();
         settings.desktop_mochi = current.desktop_mochi.clone();
+        // Where the island sits is the drag's to say; a display picked in Settings centres it.
+        settings.island_offset = if screen_changed { 0.0 } else { current.island_offset };
         // Same for the phone link: only its own commands turn it on or off.
         settings.phone_link = current.phone_link;
         settings.phone_chat = current.phone_chat;
@@ -225,6 +227,12 @@ fn focus_window(app: AppHandle, focused: bool) {
     if focused {
         let _ = win.set_focus();
     }
+}
+
+/// The pointer grabbed the island and moved: it follows the pointer until the button is let go.
+#[tauri::command]
+fn drag_island(app: AppHandle) {
+    island::drag(&app);
 }
 
 #[tauri::command]
@@ -953,6 +961,7 @@ pub fn run() {
             set_island_rect,
             focus_window,
             reposition,
+            drag_island,
             fit_zoom,
             hub_shown,
             list_monitors,

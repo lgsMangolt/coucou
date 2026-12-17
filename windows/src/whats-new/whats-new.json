@@ -2,6 +2,81 @@
   "about": "What's new, shown once in the island after Coucou updates itself (src/whats-new/). Every Windows and Linux release adds its entry here, in the 14 languages: 1 to 4 items, a short title and one line each, an icon from scripts/test-whats-new.py. python3 scripts/test-whats-new.py checks it.",
   "releases": [
     {
+      "version": "0.29.0",
+      "items": [
+        {
+          "icon": "sparkles",
+          "title": {
+            "en": "Drag the island",
+            "zh-Hans": "拖动灵动岛",
+            "hi": "आइलैंड खींचें",
+            "es": "Arrastra la isla",
+            "ar": "اسحب الجزيرة",
+            "fr": "Déplacez l'île",
+            "bn": "আইল্যান্ড টেনে সরান",
+            "pt-BR": "Arraste a ilha",
+            "ru": "Перетаскивайте остров",
+            "id": "Seret pulau",
+            "de": "Insel verschieben",
+            "tr": "Adayı sürükleyin",
+            "ko": "아일랜드 끌어서 옮기기",
+            "ja": "アイランドをドラッグ"
+          },
+          "detail": {
+            "en": "Hold an empty part of the island and move it along the top of any screen; it stays where you drop it.",
+            "zh-Hans": "按住灵动岛的空白处，沿任意屏幕顶部移动；松开后它就停在那里。",
+            "hi": "आइलैंड के खाली हिस्से को पकड़कर किसी भी स्क्रीन के ऊपर ले जाएँ; जहाँ छोड़ें वहीं रहेगा।",
+            "es": "Mantén pulsada una parte vacía de la isla y muévela arriba de cualquier pantalla; queda donde la sueltes.",
+            "ar": "اضغط على جزء فارغ من الجزيرة وحرّكها أعلى أي شاشة؛ تبقى حيث تتركها.",
+            "fr": "Maintenez une zone vide de l'île et glissez-la en haut de n'importe quel écran ; elle reste où vous la lâchez.",
+            "bn": "আইল্যান্ডের ফাঁকা অংশ ধরে যেকোনো স্ক্রিনের ওপরে সরান; যেখানে ছাড়বেন সেখানেই থাকবে।",
+            "pt-BR": "Segure uma parte vazia da ilha e leve pelo topo de qualquer monitor; ela fica onde você soltar.",
+            "ru": "Зажмите пустое место острова и ведите по верху любого экрана; он останется там, где отпустите.",
+            "id": "Tahan bagian kosong pulau dan geser di atas layar mana pun; ia tetap di tempat Anda melepasnya.",
+            "de": "Eine leere Stelle der Insel halten und oben über jeden Bildschirm ziehen; sie bleibt, wo Sie loslassen.",
+            "tr": "Adanın boş bir yerini tutup herhangi bir ekranın üstünde gezdirin; bıraktığınız yerde kalır.",
+            "ko": "아일랜드의 빈 곳을 잡고 어느 화면 위쪽으로든 옮기세요. 놓은 자리에 머뭅니다.",
+            "ja": "アイランドの空いた所を押さえ、どの画面の上辺でも動かせます。離した場所に留まります。"
+          }
+        },
+        {
+          "icon": "checklist",
+          "title": {
+            "en": "Fewer stalled print orders",
+            "zh-Hans": "打印订单不再卡住",
+            "hi": "प्रिंट ऑर्डर कम अटकते हैं",
+            "es": "Menos pedidos de impresión atascados",
+            "ar": "طلبات طباعة أقل تعطّلًا",
+            "fr": "Moins de commandes bloquées",
+            "bn": "প্রিন্ট অর্ডার কম আটকে থাকে",
+            "pt-BR": "Menos pedido de impressão parado",
+            "ru": "Меньше зависших заказов печати",
+            "id": "Pesanan cetak jarang macet",
+            "de": "Weniger hängende Druckaufträge",
+            "tr": "Daha az takılan baskı siparişi",
+            "ko": "멈추는 인쇄 주문이 줄었습니다",
+            "ja": "止まる印刷注文が減りました"
+          },
+          "detail": {
+            "en": "Word files have their pages counted, and a customer who answers each question can get one more.",
+            "zh-Hans": "Word 文件会自动计算页数；逐条回答的顾客可以再收到一个问题。",
+            "hi": "Word फ़ाइलों के पेज गिने जाते हैं, और हर सवाल का जवाब देने वाले ग्राहक से एक और पूछा जा सकता है।",
+            "es": "Se cuentan las páginas de los Word, y a un cliente que responde cada pregunta se le puede hacer una más.",
+            "ar": "تُعدّ صفحات ملفات Word، والعميل الذي يجيب كل سؤال يمكن أن يُسأل سؤالًا آخر.",
+            "fr": "Les pages des fichiers Word sont comptées, et un client qui répond à chaque question en reçoit une de plus.",
+            "bn": "Word ফাইলের পাতা গোনা হয়, আর যে গ্রাহক প্রতিটি প্রশ্নের উত্তর দেন তাঁকে আরেকটি প্রশ্ন করা যায়।",
+            "pt-BR": "Arquivo Word tem as páginas contadas, e cliente que responde cada pergunta pode receber mais uma.",
+            "ru": "Страницы файлов Word считаются, а клиенту, отвечающему на каждый вопрос, можно задать ещё один.",
+            "id": "Halaman file Word dihitung, dan pelanggan yang menjawab tiap pertanyaan bisa ditanya sekali lagi.",
+            "de": "Word-Seiten werden gezählt, und wer jede Frage beantwortet, bekommt noch eine weitere.",
+            "tr": "Word dosyalarının sayfaları sayılır; her soruyu yanıtlayan müşteriye bir soru daha sorulabilir.",
+            "ko": "Word 파일의 쪽수를 세고, 질문마다 답하는 고객에게는 하나 더 물을 수 있습니다.",
+            "ja": "Wordファイルのページ数を数え、質問ごとに答える客にはもう一問できます。"
+          }
+        }
+      ]
+    },
+    {
       "version": "0.28.1",
       "items": [
         {
